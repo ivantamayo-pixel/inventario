@@ -1,0 +1,3684 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CONTROL INVENTARIO — Programación de Inventarios Diarios, Conteo Cíclico y Cruce</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    #leftSidebar { transition: width 0.2s ease, min-width 0.2s ease; }
+    #leftSidebar.collapsed { width: 0; min-width: 0; overflow: hidden; border-right-width: 0; padding: 0; }
+
+    @media print {
+      @page {
+        size: A4 landscape;
+        margin: 10mm;
+      }
+      body * {
+        visibility: hidden !important;
+      }
+      #manualCountSheetModal,
+      #manualCountSheetModal * {
+        visibility: visible !important;
+      }
+      #manualCountSheetModal {
+        position: static !important;
+        inset: auto !important;
+        background: #ffffff !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        overflow: visible !important;
+        box-shadow: none !important;
+      }
+      #manualCountSheetCard {
+        max-width: 100% !important;
+        width: 100% !important;
+        box-shadow: none !important;
+        border: none !important;
+        border-radius: 0 !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      #mcsPrintableArea {
+        overflow: visible !important;
+      }
+      #mcsPrintableArea table {
+        width: 100% !important;
+        border-collapse: collapse !important;
+        font-size: 9pt !important;
+      }
+      #mcsPrintableArea th,
+      #mcsPrintableArea td {
+        border: 1px solid #334155 !important;
+        padding: 4px 6px !important;
+        color: #0f172a !important;
+        white-space: normal !important;
+      }
+      #mcsPrintableArea thead {
+        display: table-header-group;
+      }
+      #mcsPrintableArea tr {
+        break-inside: avoid;
+      }
+    }
+  </style>
+  <meta name="generator" content="Render Static Site Ready" />
+  <meta name="deployment-target" content="https://render.com/pricing" />
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- Top Bar -->
+  <header class="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-[1460px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <button onclick="toggleLeftSidebar()" title="Mostrar/Ocultar barra lateral"
+          class="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-slate-200 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+        <div class="w-9 h-9 rounded-lg bg-red-600 flex items-center justify-center font-bold text-white shadow">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Logo Gato">
+            <path d="M12 5c.67 0 1.35.09 2 .26 1.78-2 5.03-2.84 6.42-2.26 1.4.58-.42 7-.42 7 .57 1.07 1 2.24 1 3.44C21 17.9 16.97 21 12 21s-9-3-9-7.56c0-1.25.5-2.4 1-3.44 0 0-1.89-6.42-.5-7 1.39-.58 4.72.23 6.5 2.23A9.04 9.04 0 0 1 12 5Z"/>
+            <circle cx="9.5" cy="13" r="1" fill="currentColor" stroke="none"/>
+            <circle cx="14.5" cy="13" r="1" fill="currentColor" stroke="none"/>
+            <path d="M10.5 16.2c.8.6 2.2.6 3 0"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-bold text-base sm:text-lg tracking-tight">CONTROL INVENTARIO</h1>
+            <span id="perfBadge" class="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 mono">
+              Motor O(1)
+            </span>
+          </div>
+          <p id="baseSubtitle" class="text-xs text-slate-400">control inventarios noche · Listo para Render · Base activa: Muestra inicial · Vincular "Stock - Detalle RED.csv" o Excel</p>
+        </div>
+      </div>
+
+      <!-- Quick Scanner -->
+      <div class="flex-1 max-w-md mx-2">
+        <div class="relative">
+          <input id="quickScanInput" type="text"
+            placeholder="Escáner: LPN, Serie, SKU o Ubicación + Enter..."
+            class="w-full bg-slate-800 border border-slate-700 text-white placeholder-slate-400 text-xs rounded-lg pl-8 pr-3 py-2 focus:outline-none focus:ring-2 focus:ring-red-500 mono" />
+          <svg class="w-4 h-4 text-slate-400 absolute left-2.5 top-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+          </svg>
+        </div>
+      </div>
+
+      <!-- File & Export Controls -->
+      <div class="flex items-center gap-2">
+        <label class="cursor-pointer bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-3.5 py-2 rounded-lg transition flex items-center gap-1.5 shadow-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+          <span>Cargar Stock RED</span>
+          <input id="stockFileInput" type="file" accept=".csv,.xlsx,.xls" class="hidden" />
+        </label>
+        <button onclick="exportStockCSV()" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium px-3 py-2 rounded-lg transition">
+          CSV RED
+        </button>
+        <button onclick="exportFullWorkbook()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-2 rounded-lg transition shadow-sm">
+          Exportar .xlsx
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Login Screen Modal -->
+  <div id="loginScreen" class="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-200 space-y-5 text-slate-800">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-4">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center shadow">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Logo Gato">
+              <path d="M12 5c.67 0 1.35.09 2 .26 1.78-2 5.03-2.84 6.42-2.26 1.4.58-.42 7-.42 7 .57 1.07 1 2.24 1 3.44C21 17.9 16.97 21 12 21s-9-3-9-7.56c0-1.25.5-2.4 1-3.44 0 0-1.89-6.42-.5-7 1.39-.58 4.72.23 6.5 2.23A9.04 9.04 0 0 1 12 5Z"/>
+              <circle cx="9.5" cy="13" r="1" fill="currentColor" stroke="none"/>
+              <circle cx="14.5" cy="13" r="1" fill="currentColor" stroke="none"/>
+              <path d="M10.5 16.2c.8.6 2.2.6 3 0"/>
+            </svg>
+          </div>
+          <div>
+            <h2 class="font-bold text-base text-slate-900">CONTROL INVENTARIO</h2>
+            <p class="text-xs text-slate-500">control inventarios noche</p>
+          </div>
+        </div>
+        <div class="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 text-indigo-600 flex items-center justify-center shadow-xs" title="Acceso con gato y señal de internet">
+          <svg class="w-6 h-6" viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Gato con señal de internet">
+            <path d="M10 7c.55 0 1.1.07 1.62.21 1.45-1.62 4.08-2.3 5.2-1.83 1.14.47-.34 5.67-.34 5.67.46.87.81 1.82.81 2.79C17.29 17.55 14.03 20 10 20s-7.29-2.43-7.29-6.13c0-1.01.4-1.95.81-2.79 0 0-1.53-5.2-.41-5.67 1.13-.47 3.82.19 5.27 1.8C8.9 7.07 9.45 7 10 7Z"/>
+            <circle cx="7.9" cy="13.5" r="0.85" fill="currentColor" stroke="none"/>
+            <circle cx="12.1" cy="13.5" r="0.85" fill="currentColor" stroke="none"/>
+            <path d="M8.8 16.2c.65.5 1.75.5 2.4 0"/>
+            <path d="M18.5 7.5a5.5 5.5 0 0 1 5.5 5.5"/>
+            <path d="M18.5 10.5a2.5 2.5 0 0 1 2.5 2.5"/>
+            <circle cx="18.5" cy="13" r="0.9" fill="currentColor" stroke="none"/>
+          </svg>
+        </div>
+      </div>
+
+      <form id="loginForm" onsubmit="handleLoginSubmit(event)" class="space-y-4 text-xs">
+        <div>
+          <label for="loginEmail" class="block font-semibold text-slate-700 mb-1">Correo / Usuario</label>
+          <input id="loginEmail" type="text" required autocomplete="username"
+            placeholder="ivantamayo@inventarios"
+            class="w-full border border-slate-300 rounded-lg px-3 py-2.5 bg-white mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-500" />
+        </div>
+        <div>
+          <label for="loginPassword" class="block font-semibold text-slate-700 mb-1">Contraseña</label>
+          <input id="loginPassword" type="password" required autocomplete="current-password"
+            placeholder="•••••••••"
+            class="w-full border border-slate-300 rounded-lg px-3 py-2.5 bg-white mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-500" />
+        </div>
+        <p id="loginError" class="hidden text-rose-600 font-medium bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+          Credenciales inválidas. Verifica el usuario y la contraseña.
+        </p>
+        <button type="submit"
+          class="w-full bg-red-600 hover:bg-red-700 text-white font-semibold py-2.5 px-4 rounded-lg transition shadow-sm flex items-center justify-center gap-2">
+          <span>Iniciar sesión</span>
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Loading Modal -->
+  <div id="loadingModal" class="hidden fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 border border-slate-200">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="font-bold text-slate-900 text-sm">Procesando Base de Stock</h3>
+        <span id="loadPct" class="text-xs font-bold text-red-600 mono">0%</span>
+      </div>
+      <div class="w-full bg-slate-100 rounded-full h-2.5 mb-3 overflow-hidden">
+        <div id="loadBar" class="bg-red-600 h-2.5 rounded-full transition-all duration-150" style="width: 0%"></div>
+      </div>
+      <p id="loadMsg" class="text-xs text-slate-500">Cargando...</p>
+    </div>
+  </div>
+
+  <!-- Workspace with Left Sidebar -->
+  <div class="flex-1 flex min-h-0">
+    <aside id="leftSidebar" class="w-72 min-w-[18rem] bg-slate-900 text-slate-200 border-r border-slate-800 flex flex-col justify-between p-3 shrink-0">
+      <div class="space-y-1">
+        <div class="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          Módulos de Inventario
+        </div>
+        <button onclick="switchTab('programacion')" id="tab-programacion"
+          class="tab-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold bg-red-600 text-white text-left transition">
+          <span>1. Programación Diaria</span>
+        </button>
+        <button onclick="switchTab('conteo')" id="tab-conteo"
+          class="tab-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white text-left transition">
+          <span>2. Conteo Cíclico</span>
+        </button>
+        <button onclick="switchTab('sobrantes')" id="tab-sobrantes"
+          class="tab-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white text-left transition">
+          <span>2b. Conteo de Sobrantes</span>
+          <span id="sobrantesBadgeCount" class="px-1.5 py-0.5 bg-amber-500/20 text-amber-300 rounded text-[10px] mono">0</span>
+        </button>
+        <button onclick="switchTab('cruce')" id="tab-cruce"
+          class="tab-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white text-left transition">
+          <span>3. Cruce Sistema vs Conteo</span>
+          <span id="cruceAlertBadge" class="px-1.5 py-0.5 bg-rose-500/20 text-rose-300 rounded text-[10px] mono">0 dif.</span>
+        </button>
+        <button onclick="switchTab('stock')" id="tab-stock"
+          class="tab-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white text-left transition">
+          <span>4. Stock Sistema (SKU/Ubicación &amp; LPN)</span>
+        </button>
+        <button onclick="switchTab('bitacora')" id="tab-bitacora"
+          class="tab-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white text-left transition">
+          <span>5. Configuración (<span id="logBadgeCount">0</span>)</span>
+        </button>
+        <button onclick="switchTab('historial')" id="tab-historial"
+          class="tab-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white text-left transition">
+          <span>6. Ver Inventarios (Ant. 1 y 2)</span>
+          <span id="histBadgeCount" class="px-1.5 py-0.5 bg-indigo-500/20 text-indigo-300 rounded text-[10px] mono">0</span>
+        </button>
+      </div>
+      <div class="px-2.5 py-2.5 rounded-lg bg-slate-800/70 border border-slate-700/70 text-[11px] text-slate-400 space-y-1">
+        <div class="font-semibold text-slate-200">Estado del Sistema</div>
+        <div>Guardado local activo en IndexedDB, historial de conteos anteriores y exportación a CSV / Excel.</div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="max-w-[1460px] w-full mx-auto px-4 sm:px-6 py-5 flex-1 space-y-5 min-w-0">
+
+      <!-- Top KPI Strip -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+          <div class="text-[11px] font-medium text-slate-500">Stock Sistema (Qty)</div>
+          <div id="kpiSysQty" class="text-xl font-bold text-slate-900 mt-1 mono">0</div>
+          <div id="kpiSysRows" class="text-[11px] text-slate-400 mt-0.5">0 registros</div>
+        </div>
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+          <div class="text-[11px] font-medium text-slate-500">Tareas Programadas</div>
+          <div id="kpiProgTasks" class="text-xl font-bold text-indigo-600 mt-1 mono">0</div>
+          <div id="kpiProgDone" class="text-[11px] text-slate-400 mt-0.5">0 completadas</div>
+        </div>
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+          <div class="text-[11px] font-medium text-slate-500">Líneas Contadas</div>
+          <div id="kpiCountedLines" class="text-xl font-bold text-slate-900 mt-1 mono">0</div>
+          <div id="kpiPhysTotalQty" class="text-[11px] text-slate-400 mt-0.5">0 unid. físicas</div>
+        </div>
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+          <div class="text-[11px] font-medium text-slate-500">Cuadrados (=)</div>
+          <div id="kpiMatched" class="text-xl font-bold text-emerald-600 mt-1 mono">0</div>
+          <div class="text-[11px] text-emerald-600/80 mt-0.5">Sin diferencia</div>
+        </div>
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+          <div class="text-[11px] font-medium text-slate-500">Faltantes (-)</div>
+          <div id="kpiMissing" class="text-xl font-bold text-rose-600 mt-1 mono">0</div>
+          <div class="text-[11px] text-rose-600/80 mt-0.5">Físico menor a sistema</div>
+        </div>
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm">
+          <div class="text-[11px] font-medium text-slate-500">Sobrantes / Hallazgos (+)</div>
+          <div id="kpiSurplus" class="text-xl font-bold text-amber-600 mt-1 mono">0</div>
+          <div class="text-[11px] text-amber-600/80 mt-0.5">Físico mayor o no listado</div>
+        </div>
+      </div>
+
+      <!-- ===================================================================== -->
+      <!-- TAB 1: PROGRAMACIÓN DIARIA DE INVENTARIOS                              -->
+      <!-- ===================================================================== -->
+      <section id="view-programacion" class="space-y-4">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <!-- Planner Builder -->
+          <div class="lg:col-span-2 bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h2 class="text-base font-bold text-slate-900">Programar Inventario Diario / Plan de Conteo Cíclico</h2>
+                <p class="text-xs text-slate-500">Asigna rangos o listas de ubicaciones, programa conteos por SKU o genera una muestra automática por prioridad/rotación.</p>
+              </div>
+              <div class="flex items-center gap-2 text-xs">
+                <label class="text-slate-500">Fecha Plan:</label>
+                <input id="progDateInput" type="date" class="border border-slate-300 rounded-lg px-2.5 py-1.5 mono text-xs" />
+              </div>
+            </div>
+
+            <datalist id="progSuggestionsList"></datalist>
+            <datalist id="progSkuSuggestionsList"></datalist>
+
+            <!-- Rango o Lista de Ubicaciones para Inventariar -->
+            <div class="bg-indigo-50/60 border border-indigo-200/80 rounded-xl p-3.5 space-y-2 text-xs">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-semibold text-indigo-950">Rango o Lista de Ubicaciones a Inventariar</span>
+                <span class="text-[11px] text-indigo-700">Separa por coma, salto de línea o rango correlativo (ej: <span class="mono">003-044-07-01</span> a <span class="mono">003-044-07-25</span>)</span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                <div class="sm:col-span-3">
+                  <label class="block font-medium text-slate-700 mb-1">Ubicación Inicio</label>
+                  <input id="progRangeStart" list="progSuggestionsList" type="text"
+                    placeholder="Ej: 003-044-07-01"
+                    class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white mono" />
+                </div>
+                <div class="sm:col-span-3">
+                  <label class="block font-medium text-slate-700 mb-1">Ubicación Fin</label>
+                  <input id="progRangeEnd" list="progSuggestionsList" type="text"
+                    placeholder="Ej: 003-044-07-25"
+                    class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white mono" />
+                </div>
+                <div class="sm:col-span-3">
+                  <label class="block font-medium text-slate-700 mb-1">Contador / Responsable</label>
+                  <input id="progAssignee" type="text" placeholder="Ej: Juan Pérez / Turno 1"
+                    class="w-full border border-slate-300 rounded-lg px-2.5 py-2 bg-white" />
+                </div>
+                <div class="sm:col-span-3">
+                  <button onclick="addLocationRangeTasks()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 px-3 rounded-lg transition">
+                    + Programar Ubicaciones
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label class="block font-medium text-slate-700 mb-1">O lista directa de ubicaciones (separadas por coma o línea)</label>
+                <textarea id="progRangeList" rows="2"
+                  placeholder="Ej: 003-044-07-01, 003-044-07-02, 010-050-07-01..."
+                  class="w-full border border-slate-300 rounded-lg px-3 py-1.5 bg-white mono text-xs"></textarea>
+              </div>
+            </div>
+
+            <!-- Opción Conteo por SKU -->
+            <div class="bg-emerald-50/60 border border-emerald-200/80 rounded-xl p-3.5 space-y-2.5 text-xs">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-semibold text-emerald-950">Conteo por SKU (Individual o Múltiple)</span>
+                <span class="text-[11px] text-emerald-700">Ingresa uno o varios SKUs separados por coma, espacio o salto de línea</span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                <div class="sm:col-span-5">
+                  <label class="block font-medium text-slate-700 mb-1">SKU(s) a Inventariar</label>
+                  <input id="progSkuInput" list="progSkuSuggestionsList" type="text"
+                    oninput="handleProgSkuPreview()" onchange="handleProgSkuPreview()"
+                    onkeydown="if(event.key==='Enter') { event.preventDefault(); addSkuCountTasks(); }"
+                    placeholder="Ej: ENT960053471, ENT96008974"
+                    class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white mono font-semibold" />
+                </div>
+                <div class="sm:col-span-4">
+                  <label class="block font-medium text-slate-700 mb-1">Contador SKU (opcional)</label>
+                  <input id="progSkuAssignee" type="text"
+                    placeholder="Usa Contador / Responsable si está vacío"
+                    class="w-full border border-slate-300 rounded-lg px-2.5 py-2 bg-white" />
+                </div>
+                <div class="sm:col-span-3">
+                  <button onclick="addSkuCountTasks()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2 px-3 rounded-lg transition shadow-xs">
+                    + Programar SKU(s)
+                  </button>
+                </div>
+              </div>
+              <div id="progSkuPreviewInfo" class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 bg-white/80 border border-emerald-200/70 rounded-lg px-3 py-2">
+                <span id="progSkuDescPreview">Escribe o selecciona un SKU para ver su descripción, LPNs y stock en sistema.</span>
+                <span id="progSkuMetricsPreview" class="mono font-semibold text-emerald-800"></span>
+              </div>
+            </div>
+
+            <!-- Smart Batch Generator -->
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-semibold text-slate-700">Generador Automático Diario:</span>
+                <select id="autoPlanStrategy" class="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
+                  <option value="top_locations">Top ubicaciones por movimiento/LPNs</option>
+                  <option value="high_qty_skus">Top SKUs por volumen / cantidad</option>
+                  <option value="exceptions">Ubicaciones especiales (FALTANTES / RAEE / PACH)</option>
+                  <option value="random_locs">Muestra aleatoria de ubicaciones</option>
+                </select>
+                <span class="text-slate-500">Cantidad:</span>
+                <input id="autoPlanCount" type="number" min="1" max="100" value="8" class="w-16 border border-slate-300 rounded-lg px-2 py-1.5 mono text-center bg-white" />
+              </div>
+              <button onclick="generateAutoDailyPlan()" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold px-3.5 py-1.5 rounded-lg transition">
+                Generar Plan del Día
+              </button>
+            </div>
+          </div>
+
+          <!-- Daily Schedule Summary Card -->
+          <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
+            <div>
+              <h3 class="font-bold text-slate-900 text-sm mb-1">Resumen de Programación</h3>
+              <p class="text-xs text-slate-500 mb-4">Inicia cualquier tarea para cargar sus líneas en el Conteo Cíclico y ejecutar el cruce.</p>
+              <div class="space-y-2.5 text-xs">
+                <div class="flex justify-between py-2 border-b border-slate-100">
+                  <span class="text-slate-500">Tareas Programadas</span>
+                  <span id="sumProgTotal" class="font-bold mono text-slate-900">0</span>
+                </div>
+                <div class="flex justify-between py-2 border-b border-slate-100">
+                  <span class="text-slate-500">Pendientes de Conteo</span>
+                  <span id="sumProgPending" class="font-bold mono text-amber-600">0</span>
+                </div>
+                <div class="flex justify-between py-2 border-b border-slate-100">
+                  <span class="text-slate-500">En Proceso / Contadas</span>
+                  <span id="sumProgDone" class="font-bold mono text-emerald-600">0</span>
+                </div>
+                <div class="flex justify-between py-2">
+                  <span class="text-slate-500">Unidades Sistema Programadas</span>
+                  <span id="sumProgSysQty" class="font-bold mono text-indigo-600">0</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="pt-4 flex flex-wrap gap-2">
+              <button onclick="openManualCountSheetModal('programacion')" class="flex-1 min-w-[140px] bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold py-2 px-2.5 rounded-lg transition shadow-xs">
+                Ver / Imprimir Hoja Manual
+              </button>
+              <button onclick="exportScheduleExcel()" class="flex-1 min-w-[130px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold py-2 px-2.5 rounded-lg transition">
+                Hoja de Conteo (.xlsx)
+              </button>
+              <button onclick="clearSchedule()" class="px-3 py-2 text-xs text-slate-500 hover:text-rose-600 border border-slate-200 rounded-lg">
+                Limpiar
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Cola de Tareas Programadas (Cuadros Independientes por Tarea) -->
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h3 class="font-bold text-slate-900 text-sm">Cola de Tareas Programadas</h3>
+              <p class="text-xs text-slate-500">Cada tarea se presenta en su propio cuadro independiente con su estado, métricas y acciones.</p>
+            </div>
+            <span class="text-xs text-slate-400">Haz clic en "Contar Tarea" para abrir la tarea en Conteo Cíclico</span>
+          </div>
+          <div id="scheduleCardsGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+        </div>
+      </section>
+
+      <!-- ===================================================================== -->
+      <!-- TAB 2: CONTEO CÍCLICO                                                 -->
+      <!-- ===================================================================== -->
+      <section id="view-conteo" class="hidden space-y-4">
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Ejecución de Conteo Cíclico</h2>
+              <p class="text-xs text-slate-500">Carga una tarea programada o consulta una Ubicación / SKU / LPN / Serie para ingresar el conteo físico.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="openManualCountSheetModal('conteo')" id="btnManualSheetCC"
+                class="px-3 py-2 rounded-lg text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 transition">
+                Hoja Conteo Manual
+              </button>
+              <button onclick="setAllActiveCountToSystem()" id="btnMatchAllSys" disabled
+                class="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 disabled:opacity-40">
+                Igualar Todo a Sistema
+              </button>
+              <button onclick="openFindingModal()" id="btnAddFinding" disabled
+                class="px-3 py-2 rounded-lg text-xs font-semibold bg-amber-100 hover:bg-amber-200 text-amber-900 disabled:opacity-40">
+                + Hallazgo / Sobrante
+              </button>
+              <button onclick="openCloseTaskModal()" id="btnCloseTask" disabled
+                class="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white disabled:opacity-40 shadow-xs">
+                Cerrar Tarea
+              </button>
+              <button onclick="goToCruceFromConteo()" id="btnGoCruce" disabled
+                class="px-4 py-2 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-700 text-white disabled:opacity-40 shadow-sm">
+                Ejecutar Cruce Sistema vs Conteo →
+              </button>
+            </div>
+          </div>
+
+          <!-- Selector & Scanner Bar -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200 items-center">
+            <div class="lg:col-span-4">
+              <label class="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Desde Programación Diaria</label>
+              <select id="ccTaskSelect" onchange="loadScheduleTaskIntoCount(this.value)" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs bg-white mono">
+                <option value="">-- Seleccionar tarea programada --</option>
+              </select>
+            </div>
+
+            <div class="lg:col-span-5">
+              <label class="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Consulta Directa (Ubicación, Barcode o SKU)</label>
+              <div class="flex gap-2">
+                <input id="ccDirectQuery" list="ccDirectSuggestions" type="text"
+                  onkeydown="if(event.key==='Enter') loadDirectCountTarget()"
+                  placeholder="Ej: 003-044-07-01 o ENT96008974..."
+                  class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-xs bg-white mono" />
+                <datalist id="ccDirectSuggestions"></datalist>
+                <button onclick="loadDirectCountTarget()" class="bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold px-4 py-2 rounded-lg whitespace-nowrap">
+                  Cargar
+                </button>
+              </div>
+            </div>
+
+            <div class="lg:col-span-3">
+              <label class="block text-[10px] font-semibold uppercase text-slate-500 mb-1">Pistolear LPN / Serie (+1 Físico)</label>
+              <input id="ccScanLpnsInput" type="text"
+                onkeydown="if(event.key==='Enter') handleScanInCount()"
+                placeholder="Escanea LPN o Serie + Enter..."
+                class="w-full border border-emerald-400 rounded-lg px-3 py-2 text-xs bg-white mono focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Active Count Workspace -->
+        <div id="ccActivePanel" class="hidden space-y-4">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="bg-white p-3.5 rounded-xl border border-slate-200">
+              <div class="text-[11px] text-slate-500">Lote / Objetivo en Conteo</div>
+              <div id="ccActiveTitle" class="text-sm font-bold text-slate-900 mt-1 mono truncate">-</div>
+              <div id="ccActiveMeta" class="text-[11px] text-slate-400 truncate">-</div>
+            </div>
+            <div class="bg-white p-3.5 rounded-xl border border-slate-200">
+              <div class="text-[11px] text-slate-500">Total Sistema</div>
+              <div id="ccPanelSysQty" class="text-xl font-bold text-slate-900 mt-1 mono">0</div>
+              <div id="ccPanelLines" class="text-[11px] text-slate-400">0 líneas</div>
+            </div>
+            <div class="bg-white p-3.5 rounded-xl border border-slate-200">
+              <div class="text-[11px] text-slate-500">Total Físico Contado</div>
+              <div id="ccPanelPhysQty" class="text-xl font-bold text-indigo-600 mt-1 mono">0</div>
+              <div id="ccPanelVerified" class="text-[11px] text-slate-400">0 marcadas</div>
+            </div>
+            <div class="bg-white p-3.5 rounded-xl border border-slate-200">
+              <div class="text-[11px] text-slate-500">Diferencia Parcial</div>
+              <div id="ccPanelDiffQty" class="text-xl font-bold text-emerald-600 mt-1 mono">0</div>
+              <div id="ccPanelDiffLines" class="text-[11px] text-slate-400">0 con diferencia</div>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse whitespace-nowrap">
+                <thead>
+                  <tr class="bg-slate-100 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase">
+                    <th class="py-2.5 px-3">Estado</th>
+                    <th class="py-2.5 px-3">SKU</th>
+                    <th class="py-2.5 px-3">Descripción</th>
+                    <th class="py-2.5 px-3">LPN</th>
+                    <th class="py-2.5 px-3">Serie</th>
+                    <th class="py-2.5 px-3">Ubicación</th>
+                    <th class="py-2.5 px-3 text-right">Sistema</th>
+                    <th class="py-2.5 px-3 text-center">Conteo Físico</th>
+                    <th class="py-2.5 px-3 text-right">Dif.</th>
+                    <th class="py-2.5 px-3 text-center">Acción</th>
+                  </tr>
+                </thead>
+                <tbody id="ccActiveTableBody" class="divide-y divide-slate-100 text-xs"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================== -->
+      <!-- TAB 2B: CONTEO DE SOBRANTES (MERCADERÍA NO REGISTRADA EN STOCK)      -->
+      <!-- ===================================================================== -->
+      <section id="view-sobrantes" class="hidden space-y-4">
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Conteo de Sobrantes / Mercadería Fuera de Stock</h2>
+              <p class="text-xs text-slate-500">Registra y agrupa mercadería física encontrada o detecta automáticamente si la serie ya existe registrada en otra ubicación del stock.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="exportSurplusExcel()" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">
+                Exportar Sobrantes (.xlsx)
+              </button>
+              <button onclick="goToCruceFromConteo()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-700 text-white shadow-sm">
+                Ver en Cruce Sistema vs Conteo →
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-amber-50/60 border border-amber-200/80 p-4 rounded-xl space-y-3 text-xs">
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+              <div class="md:col-span-3">
+                <label class="block font-medium text-slate-700 mb-1">SKU <span class="text-slate-400 font-normal">(o ingresa Serie)</span></label>
+                <input id="sobSku" list="sobSkuSuggestions" type="text" placeholder="Ej: ENT960053471"
+                  oninput="handleSobSkuChange(); handleSobSeriesCheck();" onchange="handleSobSkuChange(); handleSobSeriesCheck();"
+                  onkeydown="if(event.key==='Enter') { event.preventDefault(); addSurplusCountItem(); }"
+                  class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white mono font-semibold" />
+                <datalist id="sobSkuSuggestions"></datalist>
+              </div>
+              <div class="md:col-span-3">
+                <label class="block font-medium text-slate-700 mb-1">Serie <span class="text-indigo-700 font-normal">(Detección auto en otras ubicaciones)</span></label>
+                <input id="sobSeries" list="sobSeriesSuggestions" type="text" placeholder="Ej: 0107895999091534210005941085"
+                  oninput="handleSobSeriesCheck()" onchange="handleSobSeriesCheck()"
+                  onkeydown="if(event.key==='Enter') { event.preventDefault(); addSurplusCountItem(); }"
+                  class="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white mono" />
+                <datalist id="sobSeriesSuggestions"></datalist>
+              </div>
+              <div class="md:col-span-4">
+                <label class="block font-medium text-slate-700 mb-1">Descripción <span class="text-emerald-700 font-normal">(Automática al poner SKU o Serie)</span></label>
+                <input id="sobDesc" type="text" readonly placeholder="Aparecerá automáticamente al escribir el SKU o Serie..."
+                  class="w-full border border-slate-200 rounded-lg px-3 py-2 bg-slate-100/90 text-slate-800 font-medium" />
+              </div>
+              <div class="md:col-span-2">
+                <button onclick="addSurplusCountItem()" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-semibold py-2 px-3 rounded-lg transition shadow-xs">
+                  + Registrar Sobrante
+                </button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-amber-200/60">
+              <div class="flex flex-wrap items-center gap-3 text-[11px]">
+                <span id="sobSkuStatusBadge" class="px-2 py-0.5 rounded bg-slate-200/80 text-slate-600 font-medium">Esperando SKU o Serie...</span>
+                <span id="sobStockWarning" class="text-amber-700 font-medium"></span>
+              </div>
+              <details open class="text-[11px] text-slate-600 w-full sm:w-auto">
+                <summary class="cursor-pointer hover:text-slate-900 font-medium select-none">Ubicación actual de conteo, LPN, Cantidad y Nota</summary>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2 pt-2 border-t border-amber-200/50">
+                  <div>
+                    <label class="block text-[10px] text-slate-500 mb-0.5">LPN (opcional)</label>
+                    <input id="sobLpn" type="text" placeholder="Auto si vacío"
+                      class="w-full border border-slate-300 rounded px-2 py-1 bg-white mono text-xs" />
+                  </div>
+                  <div>
+                    <label class="block text-[10px] text-slate-500 mb-0.5">Ubicación Actual</label>
+                    <input id="sobLoc" list="sobLocSuggestions" type="text" placeholder="Ej: 003-044-07-01"
+                      oninput="handleSobSeriesCheck()" onchange="handleSobSeriesCheck()"
+                      class="w-full border border-slate-300 rounded px-2 py-1 bg-white mono text-xs" />
+                    <datalist id="sobLocSuggestions"></datalist>
+                  </div>
+                  <div>
+                    <label class="block text-[10px] text-slate-500 mb-0.5">Cantidad</label>
+                    <input id="sobQty" type="number" min="1" value="1"
+                      class="w-full border border-slate-300 rounded px-2 py-1 bg-white mono text-xs text-center font-bold" />
+                  </div>
+                  <div>
+                    <label class="block text-[10px] text-slate-500 mb-0.5">Lote / Observación</label>
+                    <input id="sobBatch" type="text" placeholder="SOBRANTE-CONTEO"
+                      class="w-full border border-slate-300 rounded px-2 py-1 bg-white mono text-xs" />
+                  </div>
+                </div>
+              </details>
+            </div>
+          </div>
+
+          <!-- Alerta Automática de Serie en Otras Ubicaciones -->
+          <div id="sobSeriesAlertBox" class="hidden rounded-xl border p-4 text-xs space-y-2.5"></div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+              <div class="text-[11px] text-slate-500">Registros de Sobrantes</div>
+              <div id="sobCountRows" class="text-lg font-bold text-slate-900 mono">0</div>
+            </div>
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+              <div class="text-[11px] text-slate-500">Unidades Sobrantes Físicas</div>
+              <div id="sobCountQty" class="text-lg font-bold text-amber-600 mono">0</div>
+            </div>
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+              <div class="text-[11px] text-slate-500">Series en Otras Ubicaciones</div>
+              <div id="sobCrossLocCount" class="text-lg font-bold text-indigo-600 mono">0</div>
+            </div>
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+              <div class="text-[11px] text-slate-500">Stock Sistema Asociado</div>
+              <div class="text-lg font-bold text-slate-400 mono">0</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse whitespace-nowrap">
+              <thead>
+                <tr class="bg-slate-100 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase">
+                  <th class="py-2.5 px-3">Detección Ubicación</th>
+                  <th class="py-2.5 px-3">SKU</th>
+                  <th class="py-2.5 px-3">Descripción</th>
+                  <th class="py-2.5 px-3">LPN</th>
+                  <th class="py-2.5 px-3">Serie</th>
+                  <th class="py-2.5 px-3">Ubicación Conteo</th>
+                  <th class="py-2.5 px-3">Lote / Nota</th>
+                  <th class="py-2.5 px-3 text-center">Cant. Sobrante</th>
+                  <th class="py-2.5 px-3 text-center">Acción</th>
+                </tr>
+              </thead>
+              <tbody id="sobTableBody" class="divide-y divide-slate-100 text-xs"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================== -->
+      <!-- TAB 3: CRUCE SISTEMA VS CONTEO                                        -->
+      <!-- ===================================================================== -->
+      <section id="view-cruce" class="hidden space-y-4">
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Cruce Consolidado: Sistema vs Conteo Físico</h2>
+              <p class="text-xs text-slate-500">Analiza discrepancias por línea o agrupadas por SKU + Ubicación, calcula exactitud (ERI) y aplica ajustes.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="clearCountData()" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-300 hover:border-rose-300 transition">
+                Limpiar Conteo
+              </button>
+              <button onclick="exportReconciliationExcel()" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">
+                Exportar Cruce (.xlsx)
+              </button>
+              <button onclick="applyReconciliationToSystemStock()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-700 text-white shadow-sm">
+                Conciliar / Aplicar Ajustes al Stock
+              </button>
+            </div>
+          </div>
+
+          <!-- Reconciliation Summary Banner -->
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+            <div>
+              <div class="text-[11px] text-slate-500">Unidades Sistema</div>
+              <div id="rxSysQty" class="text-lg font-bold text-slate-900 mono">0</div>
+            </div>
+            <div>
+              <div class="text-[11px] text-slate-500">Unidades Contadas</div>
+              <div id="rxPhysQty" class="text-lg font-bold text-indigo-600 mono">0</div>
+            </div>
+            <div>
+              <div class="text-[11px] text-slate-500">Diferencia Neta</div>
+              <div id="rxNetDiff" class="text-lg font-bold text-emerald-600 mono">0</div>
+            </div>
+            <div>
+              <div class="text-[11px] text-slate-500">Valor Absoluto Error</div>
+              <div id="rxAbsDiff" class="text-lg font-bold text-rose-600 mono">0</div>
+            </div>
+            <div>
+              <div class="text-[11px] text-slate-500">Exactitud Inventario (ERI)</div>
+              <div id="rxAccuracy" class="text-lg font-bold text-emerald-600 mono">100.0%</div>
+            </div>
+          </div>
+
+          <!-- Filter & Grouping Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="rxSearchInput" type="text" oninput="renderReconciliationView()"
+                placeholder="Buscar SKU, LPN, Serie o Ubicación en el cruce..."
+                class="border border-slate-300 rounded-lg px-3 py-1.5 text-xs w-64 focus:ring-2 focus:ring-red-500 focus:outline-none" />
+              <select id="rxStatusFilter" onchange="renderReconciliationView()" class="border border-slate-300 rounded-lg px-3 py-1.5 text-xs bg-white">
+                <option value="all">Todas las líneas (Cruce completo)</option>
+                <option value="diff_only">Solo con diferencia (Faltantes + Sobrantes)</option>
+                <option value="faltante">Solo Faltantes (-)</option>
+                <option value="sobrante">Solo Sobrantes / Hallazgos (+)</option>
+                <option value="cuadrado">Solo Cuadrados (=)</option>
+              </select>
+            </div>
+            <div class="inline-flex rounded-lg bg-slate-200 p-1 text-xs">
+              <button id="rxModeLineBtn" onclick="setReconciliationMode('line')" class="px-3 py-1 rounded-md font-semibold bg-white text-slate-900 shadow-sm">
+                Detalle LPN / Serie
+              </button>
+              <button id="rxModeGroupBtn" onclick="setReconciliationMode('group')" class="px-3 py-1 rounded-md font-medium text-slate-600">
+                Agrupado SKU + Ubicación
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Reconciliation Table -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse whitespace-nowrap">
+              <thead id="rxTableHead"></thead>
+              <tbody id="rxTableBody" class="divide-y divide-slate-100 text-xs"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================== -->
+      <!-- TAB 4: STOCK SISTEMA (RESUMEN SKU/UBICACIÓN & DETALLE LPN/SERIES)     -->
+      <!-- ===================================================================== -->
+      <section id="view-stock" class="hidden space-y-4">
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div class="inline-flex rounded-lg bg-slate-200 p-1 text-xs">
+            <button id="stSubSumBtn" onclick="setStockSubTab('summary')" class="px-3.5 py-1.5 rounded-md font-semibold bg-white text-slate-900 shadow-sm">
+              Resumen SKU / Ubicación
+            </button>
+            <button id="stSubDetBtn" onclick="setStockSubTab('detail')" class="px-3.5 py-1.5 rounded-md font-medium text-slate-600">
+              Detalle LPN / Series
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 flex-1 justify-end">
+            <input id="stockFilterInput" type="text" oninput="resetStockPageAndRender()"
+              placeholder="Buscar SKU, Descripción, Ubicación, LPN o Serie..."
+              class="border border-slate-300 rounded-lg px-3 py-1.5 text-xs w-72 focus:ring-2 focus:ring-red-500 focus:outline-none" />
+            <select id="stockLocFilter" onchange="resetStockPageAndRender()" class="border border-slate-300 rounded-lg px-3 py-1.5 text-xs bg-white">
+              <option value="">Todas las Ubicaciones</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Summary Table (SKU + Ubicación) -->
+        <div id="stockSummaryBox" class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-100 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase">
+                  <th class="py-2.5 px-3">SKU</th>
+                  <th class="py-2.5 px-3">Descripción</th>
+                  <th class="py-2.5 px-3">Ubicación</th>
+                  <th class="py-2.5 px-3 text-right">LPNs</th>
+                  <th class="py-2.5 px-3 text-right">Located</th>
+                  <th class="py-2.5 px-3 text-right">Received</th>
+                  <th class="py-2.5 px-3 text-right">Allocated</th>
+                  <th class="py-2.5 px-3 text-right">Total Stock</th>
+                  <th class="py-2.5 px-3 text-center">Conteo</th>
+                </tr>
+              </thead>
+              <tbody id="stockSummaryBody" class="divide-y divide-slate-100 text-xs"></tbody>
+            </table>
+          </div>
+          <div class="bg-slate-50 px-4 py-2.5 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
+            <span id="stockSumPageInfo">-</span>
+            <div class="flex gap-2">
+              <button onclick="changeStockPage(-1)" class="px-2.5 py-1 bg-white border border-slate-300 rounded hover:bg-slate-100">Anterior</button>
+              <button onclick="changeStockPage(1)" class="px-2.5 py-1 bg-white border border-slate-300 rounded hover:bg-slate-100">Siguiente</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Detail Table (12 RED Columns) -->
+        <div id="stockDetailBox" class="hidden bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse whitespace-nowrap">
+              <thead>
+                <tr class="bg-slate-100 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase">
+                  <th class="py-2.5 px-3">SKU</th>
+                  <th class="py-2.5 px-3">Description</th>
+                  <th class="py-2.5 px-3">LPN</th>
+                  <th class="py-2.5 px-3">Series</th>
+                  <th class="py-2.5 px-3">Location</th>
+                  <th class="py-2.5 px-3">Loc. Barcode</th>
+                  <th class="py-2.5 px-3">Batch</th>
+                  <th class="py-2.5 px-3">OC</th>
+                  <th class="py-2.5 px-3 text-right">Quantity</th>
+                  <th class="py-2.5 px-3">Status</th>
+                  <th class="py-2.5 px-3">Create TS LPN</th>
+                  <th class="py-2.5 px-3 text-right">Volume</th>
+                </tr>
+              </thead>
+              <tbody id="stockDetailBody" class="divide-y divide-slate-100 text-xs"></tbody>
+            </table>
+          </div>
+          <div class="bg-slate-50 px-4 py-2.5 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
+            <span id="stockDetPageInfo">-</span>
+            <div class="flex gap-2">
+              <button onclick="changeStockPage(-1)" class="px-2.5 py-1 bg-white border border-slate-300 rounded hover:bg-slate-100">Anterior</button>
+              <button onclick="changeStockPage(1)" class="px-2.5 py-1 bg-white border border-slate-300 rounded hover:bg-slate-100">Siguiente</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===================================================================== -->
+      <!-- TAB 5: CONFIGURACIÓN                                                  -->
+      <!-- ===================================================================== -->
+      <section id="view-bitacora" class="hidden bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="p-4 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h3 class="font-bold text-slate-900 text-sm">Configuración y Registro de Programación, Conteo y Conciliaciones</h3>
+            <p class="text-xs text-slate-500">Registro auditable de programaciones, conteos físicos y ajustes aplicados al stock.</p>
+          </div>
+          <button onclick="clearLog()" class="text-xs text-slate-500 hover:text-rose-600 underline">Limpiar Registro</button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-100 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase">
+                <th class="py-2.5 px-3">Hora</th>
+                <th class="py-2.5 px-3">Evento</th>
+                <th class="py-2.5 px-3">Referencia</th>
+                <th class="py-2.5 px-3">Detalle</th>
+              </tr>
+            </thead>
+            <tbody id="logBody" class="divide-y divide-slate-100 text-xs"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ===================================================================== -->
+      <!-- TAB 6: VER INVENTARIOS (CONTEO ANTERIOR 1 Y ANTERIOR 2)              -->
+      <!-- ===================================================================== -->
+      <section id="view-historial" class="hidden space-y-4">
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Ver Inventarios — Conteo Anterior 1 y Conteo Anterior 2</h2>
+              <p class="text-xs text-slate-500">Compara el inventario actual/sistema con el <strong>Conteo Anterior 1</strong> (último corte/cierre) y el <strong>Conteo Anterior 2</strong> (corte previo).</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="captureCurrentAsHistorySnapshot()" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs">
+                + Guardar Corte Actual como Anterior 1
+              </button>
+              <button onclick="seedSampleInventoryHistory(true)" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300">
+                Cargar / Regenerar Muestra Ant. 1 y 2
+              </button>
+              <button onclick="exportInventoryHistoryExcel()" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">
+                Exportar Historial (.xlsx)
+              </button>
+            </div>
+          </div>
+
+          <!-- Snapshots Info Strip -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs">
+            <div class="bg-white p-3 rounded-lg border border-slate-200">
+              <div class="text-[10px] font-bold uppercase text-indigo-600">Conteo Anterior 1 (Más Reciente)</div>
+              <div id="histSnap1Label" class="font-bold text-slate-900 mt-1 mono">Sin corte registrado</div>
+              <div id="histSnap1Meta" class="text-[11px] text-slate-500 mt-0.5">-</div>
+            </div>
+            <div class="bg-white p-3 rounded-lg border border-slate-200">
+              <div class="text-[10px] font-bold uppercase text-purple-600">Conteo Anterior 2 (Previo)</div>
+              <div id="histSnap2Label" class="font-bold text-slate-900 mt-1 mono">Sin corte registrado</div>
+              <div id="histSnap2Meta" class="text-[11px] text-slate-500 mt-0.5">-</div>
+            </div>
+            <div class="bg-white p-3 rounded-lg border border-slate-200">
+              <div class="text-[10px] font-bold uppercase text-emerald-700">Cortes Históricos Guardados</div>
+              <div id="histTotalSnapshotsCount" class="font-bold text-slate-900 text-lg mt-0.5 mono">0</div>
+              <div class="text-[11px] text-slate-500">Se actualizan al cerrar, conciliar o guardar corte</div>
+            </div>
+          </div>
+
+          <!-- Filter Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="histSearchInput" type="text" oninput="renderInventoryHistoryView()"
+                placeholder="Buscar SKU, Descripción, LPN, Serie o Ubicación..."
+                class="border border-slate-300 rounded-lg px-3 py-1.5 text-xs w-64 focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              <select id="histLocFilter" onchange="renderInventoryHistoryView()" class="border border-slate-300 rounded-lg px-3 py-1.5 text-xs bg-white">
+                <option value="">Todas las Ubicaciones</option>
+              </select>
+              <select id="histVarFilter" onchange="renderInventoryHistoryView()" class="border border-slate-300 rounded-lg px-3 py-1.5 text-xs bg-white">
+                <option value="all">Todos los registros</option>
+                <option value="changed_vs_prev1">Variación vs Conteo Anterior 1</option>
+                <option value="changed_vs_prev2">Variación vs Conteo Anterior 2</option>
+                <option value="any_change">Con cualquier variación histórica</option>
+              </select>
+            </div>
+            <div class="inline-flex rounded-lg bg-slate-200 p-1 text-xs">
+              <button id="histModeLineBtn" onclick="setHistoryViewMode('line')" class="px-3 py-1 rounded-md font-semibold bg-white text-slate-900 shadow-sm">
+                Detalle LPN / Serie
+              </button>
+              <button id="histModeGroupBtn" onclick="setHistoryViewMode('group')" class="px-3 py-1 rounded-md font-medium text-slate-600">
+                Agrupado SKU + Ubicación
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- History Table -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse whitespace-nowrap">
+              <thead id="histTableHead"></thead>
+              <tbody id="histTableBody" class="divide-y divide-slate-100 text-xs"></tbody>
+            </table>
+          </div>
+          <div class="bg-slate-50 px-4 py-2.5 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
+            <span id="histPageInfo">-</span>
+            <div class="flex gap-2">
+              <button onclick="changeHistPage(-1)" class="px-2.5 py-1 bg-white border border-slate-300 rounded hover:bg-slate-100">Anterior</button>
+              <button onclick="changeHistPage(1)" class="px-2.5 py-1 bg-white border border-slate-300 rounded hover:bg-slate-100">Siguiente</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Close Task Reasons Modal -->
+  <div id="closeTaskModal" class="hidden fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-200 space-y-4 text-slate-800">
+      <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+        <div>
+          <h3 class="font-bold text-base text-slate-900">Cerrar Tarea de Conteo Cíclico</h3>
+          <p id="closeTaskSubtitle" class="text-xs text-slate-500 mt-0.5">Selecciona un motivo o cierra de todos modos.</p>
+        </div>
+        <button onclick="closeCloseTaskModal()" class="text-slate-400 hover:text-slate-700 text-sm font-bold px-2 py-1 rounded-lg">✕</button>
+      </div>
+
+      <div id="closeTaskStatusBanner" class="rounded-xl border px-3.5 py-2.5 text-xs font-medium"></div>
+
+      <div class="space-y-2 text-xs">
+        <div class="font-semibold text-slate-700">Motivos de cierre:</div>
+        <label class="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+          <input type="radio" name="closeTaskReason" value="No hay pallet" class="text-red-600 focus:ring-red-500" />
+          <span class="font-medium text-slate-800">No hay pallet</span>
+        </label>
+        <label class="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+          <input type="radio" name="closeTaskReason" value="Falta mercaderia" class="text-red-600 focus:ring-red-500" />
+          <span class="font-medium text-slate-800">Falta mercaderia</span>
+        </label>
+        <label class="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+          <input type="radio" name="closeTaskReason" value="Cerrar de todos modos" class="text-red-600 focus:ring-red-500" />
+          <span class="font-medium text-slate-800">Cerrar de todos modos</span>
+        </label>
+      </div>
+
+      <p id="closeTaskError" class="hidden text-xs text-rose-600 font-medium bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+        Selecciona un motivo de la lista para cerrar la tarea.
+      </p>
+
+      <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+        <button onclick="closeCloseTaskModal()" class="px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg">
+          Cancelar
+        </button>
+        <button id="btnConfirmStockOk" onclick="confirmCloseTaskWithStockOk()" class="hidden px-4 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-xs">
+          OK — Stock Cuadra
+        </button>
+        <button onclick="confirmCloseTaskWithReason()" class="px-4 py-2 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white rounded-lg shadow-xs">
+          Confirmar Cierre
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Finding / Surplus Modal -->
+  <div id="findingModal" class="hidden fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-2xl max-w-md w-full p-5 border border-slate-200">
+      <h3 class="font-bold text-slate-900 text-sm mb-1">Registrar Hallazgo / Sobrante en Conteo</h3>
+      <p class="text-xs text-slate-500 mb-4">Registra unidades físicas encontradas que no estaban listadas o superan el sistema.</p>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block font-medium text-slate-700 mb-1">SKU *</label>
+          <input id="fndSku" class="w-full border border-slate-300 rounded-lg px-3 py-2 mono" />
+        </div>
+        <div>
+          <label class="block font-medium text-slate-700 mb-1">Descripción</label>
+          <input id="fndDesc" value="HALLAZGO EN CONTEO CÍCLICO" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">LPN <span class="text-slate-400 font-normal">(Opcional)</span></label>
+            <input id="fndLpn" class="w-full border border-slate-300 rounded-lg px-3 py-2 mono" />
+          </div>
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">Serie</label>
+            <input id="fndSeries" class="w-full border border-slate-300 rounded-lg px-3 py-2 mono" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">Ubicación *</label>
+            <input id="fndLoc" class="w-full border border-slate-300 rounded-lg px-3 py-2 mono" />
+          </div>
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">Cant. Física *</label>
+            <input id="fndQty" type="number" min="1" value="1" class="w-full border border-slate-300 rounded-lg px-3 py-2 mono" />
+          </div>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 mt-5">
+        <button onclick="closeFindingModal()" class="px-3.5 py-2 text-xs text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+        <button onclick="saveFindingItem()" class="px-4 py-2 text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-lg">Agregar Hallazgo</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manual Count Sheet Modal (View & Print) -->
+  <div id="manualCountSheetModal" class="hidden fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+    <div id="manualCountSheetCard" class="bg-white rounded-2xl shadow-2xl max-w-6xl w-full border border-slate-200 overflow-hidden my-auto flex flex-col max-h-[92vh]">
+      <!-- Modal Toolbar (hidden on print) -->
+      <div class="no-print bg-slate-900 text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 shrink-0">
+        <div>
+          <h3 class="font-bold text-sm sm:text-base">Hoja para Conteo Manual — Vista Previa e Impresión</h3>
+          <p class="text-[11px] text-slate-400">Revisa el formato de hoja física de conteo y envíala a imprimir o guárdala como PDF.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="printManualCountSheet()" class="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-4 py-2 rounded-lg transition flex items-center gap-1.5 shadow-sm">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+            </svg>
+            <span>Imprimir Hoja</span>
+          </button>
+          <button onclick="closeManualCountSheetModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium px-3.5 py-2 rounded-lg border border-slate-700 transition">
+            Cerrar
+          </button>
+        </div>
+      </div>
+
+      <!-- Configuration Bar (hidden on print) -->
+      <div class="no-print bg-slate-50 px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0">
+        <div class="flex flex-wrap items-center gap-3">
+          <div>
+            <label class="block text-[10px] font-semibold uppercase text-slate-500 mb-0.5">Origen de Datos</label>
+            <select id="mcsSourceSelect" onchange="renderManualCountSheet()" class="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-medium text-slate-800">
+              <option value="schedule">Tareas Programadas (Programación Diaria)</option>
+              <option value="active_count">Lote / Tarea Actual en Conteo Cíclico</option>
+              <option value="stock_sample">Stock Sistema (Filtrado / Muestra)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase text-slate-500 mb-0.5">Cantidad Física en Hoja</label>
+            <select id="mcsShowSystemMode" onchange="renderManualCountSheet()" class="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-medium text-slate-800">
+              <option value="blind">Conteo Ciego (Dejar espacio en blanco)</option>
+              <option value="with_sys">Mostrar referencia Sistema y casilla Físico</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-semibold uppercase text-slate-500 mb-0.5">Contador / Turno</label>
+            <input id="mcsCounterName" type="text" oninput="renderManualCountSheet()" placeholder="Nombre del contador..."
+              class="border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white w-44" />
+          </div>
+        </div>
+        <div class="flex items-center gap-3 text-[11px] text-slate-500">
+          <span id="mcsSummaryCount" class="font-semibold text-slate-700 mono">0 líneas</span>
+        </div>
+      </div>
+
+      <!-- Printable Sheet Area -->
+      <div id="mcsPrintableArea" class="p-6 overflow-y-auto space-y-4 bg-white text-slate-900">
+        <div class="border-b-2 border-slate-900 pb-3 flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div class="text-[10px] font-bold uppercase tracking-widest text-slate-500">CONTROL INVENTARIO · FORMATO OPERATIVO</div>
+            <h2 class="text-lg font-bold text-slate-900 mt-0.5">HOJA DE CONTEO MANUAL DE INVENTARIO</h2>
+            <p id="mcsSubtitle" class="text-xs text-slate-600 mt-0.5">Origen: Tareas Programadas</p>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-x-5 gap-y-1.5 text-xs border border-slate-300 rounded-lg p-2.5 bg-slate-50/60">
+            <div><span class="text-slate-500">Fecha:</span> <strong id="mcsMetaDate" class="mono">-</strong></div>
+            <div><span class="text-slate-500">Turno / Hora:</span> <strong id="mcsMetaTime" class="mono">-</strong></div>
+            <div><span class="text-slate-500">Contador:</span> <strong id="mcsMetaCounter">-</strong></div>
+            <div><span class="text-slate-500">Total Líneas:</span> <strong id="mcsMetaLines" class="mono">0</strong></div>
+            <div><span class="text-slate-500">Unid. Sist.:</span> <strong id="mcsMetaSysQty" class="mono">0</strong></div>
+            <div><span class="text-slate-500">Firma / V°B°:</span> <span class="inline-block w-20 border-b border-slate-400"></span></div>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse border border-slate-300 text-xs">
+            <thead id="mcsTableHead"></thead>
+            <tbody id="mcsTableBody" class="divide-y divide-slate-300"></tbody>
+          </table>
+        </div>
+
+        <div class="pt-4 grid grid-cols-1 sm:grid-cols-3 gap-6 text-xs text-slate-700">
+          <div class="border-t border-slate-400 pt-1.5">
+            <div class="font-semibold">Contador Responsable</div>
+            <div class="text-[11px] text-slate-500">Nombre, firma y hora de término</div>
+          </div>
+          <div class="border-t border-slate-400 pt-1.5">
+            <div class="font-semibold">Supervisor / Control Inventario</div>
+            <div class="text-[11px] text-slate-500">Revisión de diferencias y hallazgos</div>
+          </div>
+          <div class="border-t border-slate-400 pt-1.5">
+            <div class="font-semibold">Observaciones Generales</div>
+            <div class="text-[11px] text-slate-500">Pallets dañados, sobrantes o series sin leer</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed bottom-5 right-5 bg-slate-900 text-white text-xs px-4 py-3 rounded-xl shadow-lg border border-slate-700 z-50"></div>
+
+  <script>
+    const RED_COLUMNS = [
+      'sku', 'description', 'lpn', 'series', 'location',
+      'locacion barcode', 'batch', 'oc', 'quantity', 'status', 'create ts lpn', 'volume'
+    ];
+
+    const SAMPLE_STOCK = [
+      { sku: "ENT960053471", description: "DEMARCADOR ÓPTICO - DMSWITCH2104G2 - EDD SERIE II <> .", lpn: "107895999091534210005941085", series: "0107895999091534210005941085", location: "003-044-07-01", "locacion barcode": "304407", batch: "", oc: "", quantity: 1, status: "Located", "create ts lpn": "17/09/2026 5:59:14", volume: "2000" },
+      { sku: "ENT960053471", description: "DEMARCADOR ÓPTICO - DMSWITCH2104G2 - EDD SERIE II <> .", lpn: "107895999091534210005941873", series: "0107895999091534210005941873", location: "003-044-07-01", "locacion barcode": "304407", batch: "", oc: "", quantity: 1, status: "Located", "create ts lpn": "17/09/2026 5:59:14", volume: "2000" },
+      { sku: "ENT960053471", description: "DEMARCADOR ÓPTICO - DMSWITCH2104G2 - EDD SERIE II <> .", lpn: "107895999091534210005942041", series: "0107895999091534210005942041", location: "003-044-07-01", "locacion barcode": "304407", batch: "", oc: "", quantity: 1, status: "Located", "create ts lpn": "17/09/2026 5:59:15", volume: "2000" },
+      { sku: "ENT960053054", description: "HUAWEI, 02312RXS, LI-BATTERY SECURITY MODULE", lpn: "BANO10A-L20220624", series: "", location: "010-050-07-01", "locacion barcode": "1005007", batch: "L20220624", oc: "", quantity: 10, status: "Located", "create ts lpn": "17/09/2026 6:03:44", volume: "364" },
+      { sku: "ENT960053054", description: "HUAWEI, 02312RXS, LI-BATTERY SECURITY MODULE", lpn: "BANO10A-L20250519-514855", series: "", location: "010-050-07-01", "locacion barcode": "1005007", batch: "L20250519-514855", oc: "", quantity: 1, status: "Located", "create ts lpn": "17/09/2026 6:03:45", volume: "364" },
+      { sku: "ENT96008974", description: "HTGDGJYXFCH-1B6(A2)-1 CABLE DROP FLAT FRP CON MENSAJERO, LSZH, 1FO G.657A2, NEGRO. ROLLO X 1000M", lpn: "BOB-DROP-001", series: "SER-DROP-001", location: "001-012-01-01", "locacion barcode": "101201", batch: "L202601", oc: "OC-8841", quantity: 1000, status: "Located", "create ts lpn": "17/09/2026 6:10:00", volume: "15000" },
+      { sku: "ENT96008974", description: "HTGDGJYXFCH-1B6(A2)-1 CABLE DROP FLAT FRP CON MENSAJERO, LSZH, 1FO G.657A2, NEGRO. ROLLO X 1000M", lpn: "BOB-DROP-002", series: "SER-DROP-002", location: "001-012-01-01", "locacion barcode": "101201", batch: "L202601", oc: "OC-8841", quantity: 1000, status: "Located", "create ts lpn": "17/09/2026 6:10:01", volume: "15000" },
+      { sku: "ENT960051019", description: "CABLE FO ADSS AÉREO 96H / SPAM 200 - CHAQUETA SIMPLE <> .", lpn: "BOB-ADSS96-101", series: "SER-ADSS-101", location: "PATIO-02-A", "locacion barcode": "900201", batch: "B2026-09", oc: "OC-7720", quantity: 4000, status: "Located", "create ts lpn": "17/09/2026 6:15:22", volume: "85000" }
+    ];
+
+    let stockData = [];
+    let scheduledTasks = [];
+    let activeCountLines = [];
+    let countedResultsMap = new Map();
+    let auditLog = [];
+    let inventorySnapshots = [];
+    let currentDetectedCrossSeries = null;
+
+    let idxByLocation = new Map();
+    let idxByBarcode = new Map();
+    let idxBySku = new Map();
+    let idxByLpn = new Map();
+    let idxBySeries = new Map();
+    let skuLocSummary = [];
+
+    let stockSubTab = 'summary';
+    let stockPage = 1;
+    const PAGE_SIZE = 50;
+    let rxMode = 'line';
+    let histViewMode = 'line';
+    let histPage = 1;
+
+    const DB_NAME = 'WMS_RED_CYCLE_CROSS_V1';
+    const STORE_NAME = 'wms_store';
+
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains(STORE_NAME)) {
+            db.createObjectStore(STORE_NAME);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function persistState(metaText) {
+      try {
+        const db = await openDB();
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        store.put({
+          stockData,
+          metaText: metaText || document.getElementById('baseSubtitle').textContent,
+          scheduledTasks,
+          countedEntries: Array.from(countedResultsMap.entries()),
+          auditLog,
+          inventorySnapshots
+        }, 'app_state');
+      } catch (e) {
+        console.warn('IndexedDB error:', e);
+      }
+    }
+
+    async function restoreState() {
+      try {
+        const db = await openDB();
+        return new Promise((resolve) => {
+          const tx = db.transaction(STORE_NAME, 'readonly');
+          const req = tx.objectStore(STORE_NAME).get('app_state');
+          tx.oncomplete = () => resolve(req.result || null);
+          tx.onerror = () => resolve(null);
+        });
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function fastParseCSV(text) {
+      const len = text.length;
+      let i = 0;
+      if (text.charCodeAt(0) === 0xFEFF) i = 1;
+
+      let firstNl = text.indexOf('
+', i);
+      if (firstNl === -1) firstNl = len;
+      const sample = text.slice(i, firstNl);
+      const delim = (sample.split(';').length > sample.split(',').length) ? ';' : ',';
+
+      function readRow() {
+        if (i >= len) return null;
+        const row = [];
+        let field = '';
+        let quoted = false;
+        while (i < len) {
+          const ch = text.charCodeAt(i);
+          if (quoted) {
+            if (ch === 34) {
+              if (i + 1 < len && text.charCodeAt(i + 1) === 34) {
+                field += '"';
+                i += 2;
+              } else {
+                quoted = false;
+                i++;
+              }
+            } else {
+              field += text[i++];
+            }
+          } else {
+            if (ch === 34) {
+              quoted = true;
+              i++;
+            } else if (text[i] === delim) {
+              row.push(field);
+              field = '';
+              i++;
+            } else if (ch === 13) {
+              i++;
+              if (i < len && text.charCodeAt(i) === 10) i++;
+              row.push(field);
+              return row;
+            } else if (ch === 10) {
+              i++;
+              row.push(field);
+              return row;
+            } else {
+              field += text[i++];
+            }
+          }
+        }
+        if (field.length > 0 || row.length > 0) row.push(field);
+        return row;
+      }
+
+      const rawHeaders = readRow();
+      if (!rawHeaders) return [];
+      const colMap = rawHeaders.map(h => {
+        const k = h.trim().toLowerCase();
+        if (k === 'locacion_barcode' || k === 'location barcode') return 'locacion barcode';
+        if (k === 'create_ts_lpn') return 'create ts lpn';
+        return k;
+      });
+
+      const out = [];
+      let r;
+      while ((r = readRow()) !== null) {
+        if (r.length === 1 && r[0].trim() === '') continue;
+        const obj = {
+          sku: '', description: '', lpn: '', series: '',
+          location: '', 'locacion barcode': '', batch: '', oc: '',
+          quantity: 0, status: 'Located', 'create ts lpn': '', volume: '0'
+        };
+        for (let c = 0; c < colMap.length; c++) {
+          const key = colMap[c];
+          if (key in obj) {
+            const val = (r[c] || '').trim();
+            obj[key] = (key === 'quantity') ? (parseFloat(val) || 0) : val;
+          }
+        }
+        out.push(obj);
+      }
+      return out;
+    }
+
+    function pushIdx(map, key, idx) {
+      if (!key) return;
+      let arr = map.get(key);
+      if (!arr) {
+        arr = [];
+        map.set(key, arr);
+      }
+      arr.push(idx);
+    }
+
+    function rebuildAllIndexes() {
+      idxByLocation = new Map();
+      idxByBarcode = new Map();
+      idxBySku = new Map();
+      idxByLpn = new Map();
+      idxBySeries = new Map();
+
+      let sysTotalQty = 0;
+      const groupMap = new Map();
+
+      for (let i = 0; i < stockData.length; i++) {
+        const r = stockData[i];
+        const qty = Number(r.quantity) || 0;
+        sysTotalQty += qty;
+
+        pushIdx(idxByLocation, (r.location || '').toUpperCase(), i);
+        pushIdx(idxByBarcode, (r['locacion barcode'] || '').toUpperCase(), i);
+        pushIdx(idxBySku, (r.sku || '').toUpperCase(), i);
+        pushIdx(idxByLpn, (r.lpn || '').toUpperCase(), i);
+        pushIdx(idxBySeries, (r.series || '').toUpperCase(), i);
+
+        const loc = r.location || 'SIN-UBICACION';
+        const gKey = `${r.sku}||${loc}`;
+        let g = groupMap.get(gKey);
+        if (!g) {
+          g = {
+            sku: r.sku, description: r.description, location: loc,
+            lpns: 0, located: 0, received: 0, allocated: 0, total: 0
+          };
+          groupMap.set(gKey, g);
+        }
+        g.lpns += 1;
+        g.total += qty;
+        if (r.status === 'Located') g.located += qty;
+        else if (r.status === 'Received') g.received += qty;
+        else if (r.status === 'Allocated' || r.status === 'Partly Allocated') g.allocated += qty;
+      }
+
+      skuLocSummary = Array.from(groupMap.values()).sort((a, b) => b.total - a.total);
+
+      document.getElementById('kpiSysQty').textContent = sysTotalQty.toLocaleString('es-PE');
+      document.getElementById('kpiSysRows').textContent = `${stockData.length.toLocaleString('es-PE')} registros`;
+
+      const sortedLocs = Array.from(idxByLocation.keys()).sort();
+      const sortedSkus = Array.from(idxBySku.keys()).filter(Boolean).sort();
+      const locOptionsHtml = '<option value="">Todas las Ubicaciones</option>' +
+        sortedLocs.map(l => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join('');
+
+      const locSelect = document.getElementById('stockLocFilter');
+      const curLoc = locSelect.value;
+      locSelect.innerHTML = locOptionsHtml;
+      locSelect.value = curLoc;
+
+      const histLocSelect = document.getElementById('histLocFilter');
+      if (histLocSelect) {
+        const curHistLoc = histLocSelect.value;
+        histLocSelect.innerHTML = locOptionsHtml;
+        histLocSelect.value = curHistLoc;
+      }
+
+      document.getElementById('ccDirectSuggestions').innerHTML =
+        sortedLocs.slice(0, 120).map(l => `<option value="${escapeHtml(l)}">`).join('') +
+        sortedSkus.slice(0, 120).map(s => `<option value="${escapeHtml(s)}">`).join('');
+
+      document.getElementById('sobLocSuggestions').innerHTML =
+        sortedLocs.slice(0, 120).map(l => `<option value="${escapeHtml(l)}">`).join('');
+      document.getElementById('sobSkuSuggestions').innerHTML =
+        sortedSkus.slice(0, 120).map(s => `<option value="${escapeHtml(s)}">`).join('');
+      document.getElementById('sobSeriesSuggestions').innerHTML =
+        Array.from(idxBySeries.keys()).slice(0, 120).map(ser => `<option value="${escapeHtml(ser)}">`).join('');
+
+      updateProgTargetInputPlaceholder();
+      handleProgSkuPreview();
+      refreshTaskDropdown();
+      renderScheduleTable();
+      renderSurplusView();
+      renderStockView();
+      renderReconciliationView();
+      renderInventoryHistoryView();
+      updateTopKpis();
+    }
+
+    function updateTopKpis() {
+      const doneTasks = scheduledTasks.filter(t => t.status === 'Contado' || t.status === 'Conciliado' || t.status === 'Cerrado').length;
+      document.getElementById('kpiProgTasks').textContent = scheduledTasks.length.toLocaleString('es-PE');
+      document.getElementById('kpiProgDone').textContent = `${doneTasks} completadas`;
+
+      let countedLines = 0, physSum = 0, matched = 0, missing = 0, surplus = 0, diffLines = 0;
+      countedResultsMap.forEach(entry => {
+        countedLines++;
+        const p = Number(entry.physQty) || 0;
+        const s = Number(entry.sysQty) || 0;
+        physSum += p;
+        if (p === s && !entry.isFinding) matched++;
+        else {
+          diffLines++;
+          if (entry.isFinding || p > s) surplus++;
+          else if (p < s) missing++;
+        }
+      });
+
+      document.getElementById('kpiCountedLines').textContent = countedLines.toLocaleString('es-PE');
+      document.getElementById('kpiPhysTotalQty').textContent = `${physSum.toLocaleString('es-PE')} unid. físicas`;
+      document.getElementById('kpiMatched').textContent = matched.toLocaleString('es-PE');
+      document.getElementById('kpiMissing').textContent = missing.toLocaleString('es-PE');
+      document.getElementById('kpiSurplus').textContent = surplus.toLocaleString('es-PE');
+      document.getElementById('cruceAlertBadge').textContent = `${diffLines} dif.`;
+      document.getElementById('histBadgeCount').textContent = inventorySnapshots.length.toLocaleString('es-PE');
+    }
+
+    function buildItemHistoryKey(item) {
+      const sku = String(item.sku || '').trim().toUpperCase();
+      const lpn = String(item.lpn || '').trim().toUpperCase();
+      const series = String(item.series || '').trim().toUpperCase();
+      const loc = String(item.location || '').trim().toUpperCase();
+      return `${sku}||${lpn}||${series}||${loc}`;
+    }
+
+    function buildCurrentSnapshotObject(label) {
+      const qtyByKey = {};
+      stockData.forEach(r => {
+        const k = buildItemHistoryKey(r);
+        qtyByKey[k] = (Number(qtyByKey[k]) || 0) + (Number(r.quantity) || 0);
+      });
+      countedResultsMap.forEach(e => {
+        if (e.physQty !== undefined) {
+          const k = buildItemHistoryKey(e);
+          qtyByKey[k] = Number(e.physQty) || 0;
+        }
+      });
+      const totalQty = Object.values(qtyByKey).reduce((a, b) => a + (Number(b) || 0), 0);
+      return {
+        id: 'SNAP-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+        label: label || `Corte ${new Date().toLocaleString('es-PE', { hour12: false }).replace(',', '')}`,
+        timestamp: new Date().toISOString(),
+        totalQty,
+        qtyByKey
+      };
+    }
+
+    function recordInventorySnapshot(label) {
+      const snap = buildCurrentSnapshotObject(label);
+      inventorySnapshots.unshift(snap);
+      if (inventorySnapshots.length > 20) {
+        inventorySnapshots = inventorySnapshots.slice(0, 20);
+      }
+      updateTopKpis();
+      renderInventoryHistoryView();
+    }
+
+    function seedSampleInventoryHistory(forceRegenerate) {
+      if (!forceRegenerate && inventorySnapshots.length >= 2) return;
+
+      const prev1Map = {};
+      const prev2Map = {};
+
+      stockData.forEach((r, idx) => {
+        const k = buildItemHistoryKey(r);
+        const baseQ = Number(r.quantity) || 0;
+        let q1 = baseQ;
+        let q2 = baseQ;
+
+        if (baseQ === 1) {
+          q1 = (idx % 3 === 0) ? 0 : 1;
+          q2 = (idx % 2 === 0) ? 1 : 2;
+        } else if (baseQ > 1) {
+          const d1 = (idx % 2 === 0) ? Math.max(0, Math.round(baseQ * 0.1)) : -Math.min(baseQ, Math.max(1, Math.round(baseQ * 0.05)));
+          const d2 = (idx % 2 === 0) ? Math.max(0, Math.round(baseQ * 0.15)) : -Math.min(baseQ, Math.max(1, Math.round(baseQ * 0.08)));
+          q1 = Math.max(0, baseQ - d1);
+          q2 = Math.max(0, baseQ - d2);
+        }
+
+        prev1Map[k] = q1;
+        prev2Map[k] = q2;
+      });
+
+      const dPrev1 = new Date(Date.now() - 86400000 * 1);
+      const dPrev2 = new Date(Date.now() - 86400000 * 2);
+
+      const snap1 = {
+        id: 'SNAP-SEED-1',
+        label: `Conteo Anterior 1 (${dPrev1.toISOString().slice(0, 10)} · Turno Noche)`,
+        timestamp: dPrev1.toISOString(),
+        totalQty: Object.values(prev1Map).reduce((a, b) => a + b, 0),
+        qtyByKey: prev1Map
+      };
+      const snap2 = {
+        id: 'SNAP-SEED-2',
+        label: `Conteo Anterior 2 (${dPrev2.toISOString().slice(0, 10)} · Cierre Diario)`,
+        timestamp: dPrev2.toISOString(),
+        totalQty: Object.values(prev2Map).reduce((a, b) => a + b, 0),
+        qtyByKey: prev2Map
+      };
+
+      inventorySnapshots = [snap1, snap2];
+      updateTopKpis();
+      renderInventoryHistoryView();
+      if (forceRegenerate) {
+        addLog('HISTORIAL INVENTARIOS', 'Ant. 1 y Ant. 2', 'Se cargaron / regeneraron cortes de Conteo Anterior 1 y Conteo Anterior 2');
+        persistState();
+        showToast('Muestra de Conteo Anterior 1 y Anterior 2 actualizada.');
+      }
+    }
+
+    async function captureCurrentAsHistorySnapshot() {
+      const label = `Corte Manual (${new Date().toLocaleString('es-PE', { hour12: false }).replace(',', '')})`;
+      recordInventorySnapshot(label);
+      addLog('CORTE HISTÓRICO', label, 'Guardado como Conteo Anterior 1; el anterior pasó a Conteo Anterior 2');
+      await persistState();
+      showToast('Corte actual guardado como Conteo Anterior 1.');
+    }
+
+    function setHistoryViewMode(mode) {
+      histViewMode = mode;
+      histPage = 1;
+      document.getElementById('histModeLineBtn').className =
+        mode === 'line' ? 'px-3 py-1 rounded-md font-semibold bg-white text-slate-900 shadow-sm' : 'px-3 py-1 rounded-md font-medium text-slate-600';
+      document.getElementById('histModeGroupBtn').className =
+        mode === 'group' ? 'px-3 py-1 rounded-md font-semibold bg-white text-slate-900 shadow-sm' : 'px-3 py-1 rounded-md font-medium text-slate-600';
+      renderInventoryHistoryView();
+    }
+
+    function changeHistPage(delta) {
+      histPage = Math.max(1, histPage + delta);
+      renderInventoryHistoryView();
+    }
+
+    function getHistoryComparisonRows() {
+      const snap1 = inventorySnapshots[0] || null;
+      const snap2 = inventorySnapshots[1] || null;
+
+      const countedByKey = new Map();
+      countedResultsMap.forEach(e => {
+        countedByKey.set(buildItemHistoryKey(e), Number(e.physQty) || 0);
+      });
+
+      const allKeys = new Set();
+      stockData.forEach(r => allKeys.add(buildItemHistoryKey(r)));
+      countedResultsMap.forEach(e => allKeys.add(buildItemHistoryKey(e)));
+      if (snap1 && snap1.qtyByKey) Object.keys(snap1.qtyByKey).forEach(k => allKeys.add(k));
+      if (snap2 && snap2.qtyByKey) Object.keys(snap2.qtyByKey).forEach(k => allKeys.add(k));
+
+      const metaByKey = new Map();
+      stockData.forEach(r => {
+        const k = buildItemHistoryKey(r);
+        if (!metaByKey.has(k)) {
+          metaByKey.set(k, {
+            sku: r.sku, description: r.description, lpn: r.lpn,
+            series: r.series, location: r.location, sysQty: 0
+          });
+        }
+        metaByKey.get(k).sysQty += (Number(r.quantity) || 0);
+      });
+      countedResultsMap.forEach(e => {
+        const k = buildItemHistoryKey(e);
+        if (!metaByKey.has(k)) {
+          metaByKey.set(k, {
+            sku: e.sku, description: e.description, lpn: e.lpn,
+            series: e.series, location: e.location, sysQty: Number(e.sysQty) || 0
+          });
+        }
+      });
+
+      const rows = [];
+      allKeys.forEach(k => {
+        const parts = k.split('||');
+        const m = metaByKey.get(k) || {
+          sku: parts[0] || '', description: '', lpn: parts[1] || '',
+          series: parts[2] || '', location: parts[3] || '', sysQty: 0
+        };
+        const currentQty = countedByKey.has(k) ? countedByKey.get(k) : m.sysQty;
+        const hasPrev1 = !!(snap1 && snap1.qtyByKey && Object.prototype.hasOwnProperty.call(snap1.qtyByKey, k));
+        const hasPrev2 = !!(snap2 && snap2.qtyByKey && Object.prototype.hasOwnProperty.call(snap2.qtyByKey, k));
+        const prev1Qty = hasPrev1 ? Number(snap1.qtyByKey[k]) || 0 : null;
+        const prev2Qty = hasPrev2 ? Number(snap2.qtyByKey[k]) || 0 : null;
+
+        const diffVsPrev1 = prev1Qty !== null ? (currentQty - prev1Qty) : 0;
+        const diffVsPrev2 = prev2Qty !== null ? (currentQty - prev2Qty) : 0;
+
+        rows.push({
+          key: k,
+          sku: m.sku,
+          description: m.description,
+          lpn: m.lpn,
+          series: m.series,
+          location: m.location,
+          sysQty: m.sysQty,
+          currentQty,
+          prev1Qty,
+          prev2Qty,
+          diffVsPrev1,
+          diffVsPrev2
+        });
+      });
+
+      return rows;
+    }
+
+    function renderInventoryHistoryView() {
+      const snap1 = inventorySnapshots[0] || null;
+      const snap2 = inventorySnapshots[1] || null;
+
+      document.getElementById('histSnap1Label').textContent = snap1 ? snap1.label : 'Sin corte registrado';
+      document.getElementById('histSnap1Meta').textContent = snap1 ? `Total corte: ${Number(snap1.totalQty || 0).toLocaleString('es-PE')} unid.` : 'Guarda o cierra un conteo para generar el corte 1';
+
+      document.getElementById('histSnap2Label').textContent = snap2 ? snap2.label : 'Sin corte registrado';
+      document.getElementById('histSnap2Meta').textContent = snap2 ? `Total corte: ${Number(snap2.totalQty || 0).toLocaleString('es-PE')} unid.` : 'Se genera automáticamente al tener 2 cortes históricos';
+
+      document.getElementById('histTotalSnapshotsCount').textContent = inventorySnapshots.length.toLocaleString('es-PE');
+      document.getElementById('histBadgeCount').textContent = inventorySnapshots.length.toLocaleString('es-PE');
+
+      const q = (document.getElementById('histSearchInput')?.value || '').trim().toLowerCase();
+      const locFilter = document.getElementById('histLocFilter')?.value || '';
+      const varFilter = document.getElementById('histVarFilter')?.value || 'all';
+
+      let baseRows = getHistoryComparisonRows().filter(r => {
+        if (locFilter && (r.location || '').toUpperCase() !== locFilter.toUpperCase()) return false;
+        if (q) {
+          const hit = (r.sku && r.sku.toLowerCase().includes(q)) ||
+                      (r.description && r.description.toLowerCase().includes(q)) ||
+                      (r.lpn && r.lpn.toLowerCase().includes(q)) ||
+                      (r.series && r.series.toLowerCase().includes(q)) ||
+                      (r.location && r.location.toLowerCase().includes(q));
+          if (!hit) return false;
+        }
+        return true;
+      });
+
+      if (histViewMode === 'group') {
+        const gMap = new Map();
+        baseRows.forEach(r => {
+          const gk = `${r.sku}||${r.location}`;
+          let g = gMap.get(gk);
+          if (!g) {
+            g = {
+              sku: r.sku, description: r.description, location: r.location,
+              lines: 0, sysQty: 0, currentQty: 0,
+              prev1Sum: 0, prev2Sum: 0, hasPrev1: false, hasPrev2: false
+            };
+          }
+          g.lines += 1;
+          g.sysQty += r.sysQty;
+          g.currentQty += r.currentQty;
+          if (r.prev1Qty !== null) { g.prev1Sum += r.prev1Qty; g.hasPrev1 = true; }
+          if (r.prev2Qty !== null) { g.prev2Sum += r.prev2Qty; g.hasPrev2 = true; }
+          gMap.set(gk, g);
+        });
+
+        baseRows = Array.from(gMap.values()).map(g => {
+          const p1 = g.hasPrev1 ? g.prev1Sum : null;
+          const p2 = g.hasPrev2 ? g.prev2Sum : null;
+          return {
+            ...g,
+            prev1Qty: p1,
+            prev2Qty: p2,
+            diffVsPrev1: p1 !== null ? (g.currentQty - p1) : 0,
+            diffVsPrev2: p2 !== null ? (g.currentQty - p2) : 0
+          };
+        });
+      }
+
+      const filtered = baseRows.filter(r => {
+        if (varFilter === 'changed_vs_prev1') return r.diffVsPrev1 !== 0;
+        if (varFilter === 'changed_vs_prev2') return r.diffVsPrev2 !== 0;
+        if (varFilter === 'any_change') return r.diffVsPrev1 !== 0 || r.diffVsPrev2 !== 0;
+        return true;
+      });
+
+      const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+      if (histPage > pages) histPage = pages;
+      const slice = filtered.slice((histPage - 1) * PAGE_SIZE, histPage * PAGE_SIZE);
+
+      document.getElementById('histPageInfo').textContent =
+        `Mostrando ${slice.length} de ${filtered.length.toLocaleString('es-PE')} registros (Pág. ${histPage}/${pages})`;
+
+      const thead = document.getElementById('histTableHead');
+      const tbody = document.getElementById('histTableBody');
+
+      if (histViewMode === 'line') {
+        thead.innerHTML = `
+          <tr class="bg-slate-100 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase">
+            <th class="py-2.5 px-3">SKU</th>
+            <th class="py-2.5 px-3">Descripción</th>
+            <th class="py-2.5 px-3">LPN</th>
+            <th class="py-2.5 px-3">Serie</th>
+            <th class="py-2.5 px-3">Ubicación</th>
+            <th class="py-2.5 px-3 text-right bg-indigo-50/70 text-indigo-900">Conteo Anterior 1</th>
+            <th class="py-2.5 px-3 text-right bg-purple-50/70 text-purple-900">Conteo Anterior 2</th>
+            <th class="py-2.5 px-3 text-right">Actual / Sistema</th>
+            <th class="py-2.5 px-3 text-right">Dif. vs Ant. 1</th>
+            <th class="py-2.5 px-3 text-right">Dif. vs Ant. 2</th>
+          </tr>
+        `;
+        if (!slice.length) {
+          tbody.innerHTML = `<tr><td colspan="10" class="py-8 text-center text-slate-400">No hay registros históricos para el filtro seleccionado.</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = slice.map(r => {
+          const p1Text = r.prev1Qty !== null ? Number(r.prev1Qty).toLocaleString('es-PE') : '-';
+          const p2Text = r.prev2Qty !== null ? Number(r.prev2Qty).toLocaleString('es-PE') : '-';
+          const d1Class = r.diffVsPrev1 === 0 ? 'text-slate-400' : (r.diffVsPrev1 > 0 ? 'text-emerald-700' : 'text-rose-600');
+          const d2Class = r.diffVsPrev2 === 0 ? 'text-slate-400' : (r.diffVsPrev2 > 0 ? 'text-emerald-700' : 'text-rose-600');
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="py-2 px-3 font-semibold text-indigo-700 mono">${escapeHtml(r.sku)}</td>
+              <td class="py-2 px-3 max-w-[210px] truncate" title="${escapeHtml(r.description)}">${escapeHtml(r.description)}</td>
+              <td class="py-2 px-3 mono">${escapeHtml(r.lpn || '-')}</td>
+              <td class="py-2 px-3 mono text-slate-500">${escapeHtml(r.series || '-')}</td>
+              <td class="py-2 px-3 mono font-medium">${escapeHtml(r.location)}</td>
+              <td class="py-2 px-3 text-right mono font-bold bg-indigo-50/40 text-indigo-800">${p1Text}</td>
+              <td class="py-2 px-3 text-right mono font-bold bg-purple-50/40 text-purple-800">${p2Text}</td>
+              <td class="py-2 px-3 text-right mono font-bold text-slate-900">${Number(r.currentQty).toLocaleString('es-PE')}</td>
+              <td class="py-2 px-3 text-right mono font-bold ${d1Class}">${r.prev1Qty !== null ? ((r.diffVsPrev1 > 0 ? '+' : '') + r.diffVsPrev1.toLocaleString('es-PE')) : '-'}</td>
+              <td class="py-2 px-3 text-right mono font-bold ${d2Class}">${r.prev2Qty !== null ? ((r.diffVsPrev2 > 0 ? '+' : '') + r.diffVsPrev2.toLocaleString('es-PE')) : '-'}</td>
+            </tr>
+          `;
+        }).join('');
+      } else {
+        thead.innerHTML = `
+          <tr class="bg-slate-100 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase">
+            <th class="py-2.5 px-3">SKU</th>
+            <th class="py-2.5 px-3">Descripción</th>
+            <th class="py-2.5 px-3">Ubicación</th>
+            <th class="py-2.5 px-3 text-right">Líneas</th>
+            <th class="py-2.5 px-3 text-right bg-indigo-50/70 text-indigo-900">Conteo Anterior 1</th>
+            <th class="py-2.5 px-3 text-right bg-purple-50/70 text-purple-900">Conteo Anterior 2</th>
+            <th class="py-2.5 px-3 text-right">Actual / Sistema</th>
+            <th class="py-2.5 px-3 text-right">Dif. vs Ant. 1</th>
+            <th class="py-2.5 px-3 text-right">Dif. vs Ant. 2</th>
+          </tr>
+        `;
+        if (!slice.length) {
+          tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400">No hay registros agrupados para el filtro seleccionado.</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = slice.map(r => {
+          const p1Text = r.prev1Qty !== null ? Number(r.prev1Qty).toLocaleString('es-PE') : '-';
+          const p2Text = r.prev2Qty !== null ? Number(r.prev2Qty).toLocaleString('es-PE') : '-';
+          const d1Class = r.diffVsPrev1 === 0 ? 'text-slate-400' : (r.diffVsPrev1 > 0 ? 'text-emerald-700' : 'text-rose-600');
+          const d2Class = r.diffVsPrev2 === 0 ? 'text-slate-400' : (r.diffVsPrev2 > 0 ? 'text-emerald-700' : 'text-rose-600');
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="py-2 px-3 font-semibold text-indigo-700 mono">${escapeHtml(r.sku)}</td>
+              <td class="py-2 px-3 max-w-xs truncate">${escapeHtml(r.description)}</td>
+              <td class="py-2 px-3 mono font-medium">${escapeHtml(r.location)}</td>
+              <td class="py-2 px-3 text-right mono">${r.lines}</td>
+              <td class="py-2 px-3 text-right mono font-bold bg-indigo-50/40 text-indigo-800">${p1Text}</td>
+              <td class="py-2 px-3 text-right mono font-bold bg-purple-50/40 text-purple-800">${p2Text}</td>
+              <td class="py-2 px-3 text-right mono font-bold text-slate-900">${Number(r.currentQty).toLocaleString('es-PE')}</td>
+              <td class="py-2 px-3 text-right mono font-bold ${d1Class}">${r.prev1Qty !== null ? ((r.diffVsPrev1 > 0 ? '+' : '') + r.diffVsPrev1.toLocaleString('es-PE')) : '-'}</td>
+              <td class="py-2 px-3 text-right mono font-bold ${d2Class}">${r.prev2Qty !== null ? ((r.diffVsPrev2 > 0 ? '+' : '') + r.diffVsPrev2.toLocaleString('es-PE')) : '-'}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
+
+    function exportInventoryHistoryExcel() {
+      const wb = XLSX.utils.book_new();
+      const rows = getHistoryComparisonRows().map(r => ({
+        SKU: r.sku,
+        Descripcion: r.description,
+        LPN: r.lpn,
+        Serie: r.series,
+        Ubicacion: r.location,
+        Conteo_Anterior_1: r.prev1Qty !== null ? r.prev1Qty : '',
+        Conteo_Anterior_2: r.prev2Qty !== null ? r.prev2Qty : '',
+        Actual_Sistema: r.currentQty,
+        Diferencia_vs_Anterior_1: r.prev1Qty !== null ? r.diffVsPrev1 : '',
+        Diferencia_vs_Anterior_2: r.prev2Qty !== null ? r.diffVsPrev2 : ''
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Historial Ant 1 y 2');
+      XLSX.writeFile(wb, `Historial_Inventarios_Ant1_Ant2_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    }
+
+    document.getElementById('stockFileInput').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const t0 = performance.now();
+      showLoadModal(20, `Leyendo "${file.name}"...`);
+      await new Promise(r => setTimeout(r, 20));
+
+      try {
+        let rows = [];
+        const ext = file.name.split('.').pop().toLowerCase();
+        if (ext === 'csv') {
+          const txt = await file.text();
+          showLoadModal(60, 'Parseando archivo CSV de stock...');
+          await new Promise(r => setTimeout(r, 10));
+          rows = fastParseCSV(txt);
+        } else {
+          const buf = await file.arrayBuffer();
+          showLoadModal(60, 'Leyendo libro Excel...');
+          await new Promise(r => setTimeout(r, 10));
+          const wb = XLSX.read(buf, { type: 'array' });
+          const raw = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+          rows = raw.map(row => {
+            const norm = {};
+            Object.keys(row).forEach(k => norm[k.trim().toLowerCase()] = row[k]);
+            return {
+              sku: String(norm['sku'] || '').trim(),
+              description: String(norm['description'] || norm['descripcion'] || '').trim(),
+              lpn: String(norm['lpn'] || '').trim(),
+              series: String(norm['series'] || norm['serie'] || '').trim(),
+              location: String(norm['location'] || norm['ubicacion'] || '').trim(),
+              'locacion barcode': String(norm['locacion barcode'] || norm['locacion_barcode'] || '').trim(),
+              batch: String(norm['batch'] || norm['lote'] || '').trim(),
+              oc: String(norm['oc'] || '').trim(),
+              quantity: parseFloat(norm['quantity'] || norm['cantidad']) || 0,
+              status: String(norm['status'] || 'Located').trim(),
+              'create ts lpn': String(norm['create ts lpn'] || '').trim(),
+              volume: String(norm['volume'] || '0').trim()
+            };
+          });
+        }
+
+        const ms = Math.round(performance.now() - t0);
+        showLoadModal(100, `Listo en ${ms} ms`);
+        await new Promise(r => setTimeout(r, 100));
+        hideLoadModal();
+
+        if (!rows.length) {
+          showToast('Archivo sin filas válidas.');
+          return;
+        }
+
+        stockData = rows;
+        countedResultsMap.clear();
+        activeCountLines = [];
+        document.getElementById('ccActivePanel').classList.add('hidden');
+
+        const label = `${file.name} (${rows.length.toLocaleString('es-PE')} registros)`;
+        document.getElementById('baseSubtitle').textContent = `Base activa: ${label}`;
+        document.getElementById('perfBadge').textContent = `Cargado en ${ms} ms`;
+
+        rebuildAllIndexes();
+        seedSampleInventoryHistory(true);
+        addLog('CARGA STOCK', file.name, `${rows.length.toLocaleString('es-PE')} filas cargadas en ${ms} ms`);
+        await persistState(`Base activa: ${label}`);
+        showToast(`Stock cargado (${rows.length.toLocaleString('es-PE')} filas en ${ms} ms)`);
+      } catch (err) {
+        hideLoadModal();
+        showToast('Error al cargar archivo: ' + err.message);
+      }
+      e.target.value = '';
+    });
+
+    function showLoadModal(pct, msg) {
+      document.getElementById('loadingModal').classList.remove('hidden');
+      document.getElementById('loadBar').style.width = pct + '%';
+      document.getElementById('loadPct').textContent = pct + '%';
+      document.getElementById('loadMsg').textContent = msg;
+    }
+
+    function hideLoadModal() {
+      document.getElementById('loadingModal').classList.add('hidden');
+    }
+
+    function updateProgTargetInputPlaceholder() {
+      const dl = document.getElementById('progSuggestionsList');
+      if (dl) {
+        dl.innerHTML = Array.from(idxByLocation.keys()).slice(0, 150).map(k => `<option value="${escapeHtml(k)}">`).join('');
+      }
+      const skuDl = document.getElementById('progSkuSuggestionsList');
+      if (skuDl) {
+        skuDl.innerHTML = Array.from(idxBySku.keys()).filter(Boolean).slice(0, 150).map(s => {
+          const desc = lookupDescriptionBySku(s);
+          return `<option value="${escapeHtml(s)}" label="${escapeHtml(desc || s)}">`;
+        }).join('');
+      }
+    }
+
+    function handleProgSkuPreview() {
+      const rawInput = document.getElementById('progSkuInput')?.value || '';
+      const descEl = document.getElementById('progSkuDescPreview');
+      const metricsEl = document.getElementById('progSkuMetricsPreview');
+      if (!descEl || !metricsEl) return;
+
+      const tokens = parseSkuTokens(rawInput);
+      if (!tokens.length) {
+        descEl.textContent = 'Escribe o selecciona un SKU para ver su descripción, LPNs y stock en sistema.';
+        metricsEl.textContent = '';
+        return;
+      }
+
+      if (tokens.length === 1) {
+        const sku = tokens[0];
+        const m = computeTargetMetrics('sku', sku);
+        const desc = lookupDescriptionBySku(sku);
+        if (m.lpns > 0) {
+          descEl.textContent = desc ? `${sku}: ${desc}` : `${sku} (Sin descripción registrada)`;
+          metricsEl.textContent = `${m.lpns.toLocaleString('es-PE')} LPNs · ${m.sysQty.toLocaleString('es-PE')} unid. sist.`;
+          metricsEl.className = 'mono font-semibold text-emerald-800';
+        } else {
+          descEl.textContent = `${sku}: No encontrado en stock actual (se programará con 0 unid. sistema).`;
+          metricsEl.textContent = '0 LPNs · 0 unid. sist.';
+          metricsEl.className = 'mono font-semibold text-amber-700';
+        }
+      } else {
+        let totalLpns = 0;
+        let totalQty = 0;
+        let foundSkus = 0;
+        tokens.forEach(sku => {
+          const m = computeTargetMetrics('sku', sku);
+          if (m.lpns > 0) foundSkus++;
+          totalLpns += m.lpns;
+          totalQty += m.sysQty;
+        });
+        descEl.textContent = `${tokens.length} SKUs detectados (${foundSkus} con stock en sistema).`;
+        metricsEl.textContent = `${totalLpns.toLocaleString('es-PE')} LPNs · ${totalQty.toLocaleString('es-PE')} unid. sist.`;
+        metricsEl.className = 'mono font-semibold text-emerald-800';
+      }
+    }
+
+    function parseSkuTokens(raw) {
+      return Array.from(new Set(
+        String(raw || '')
+          .split(/[
+,;|\s]+/)
+          .map(s => s.trim().toUpperCase())
+          .filter(Boolean)
+      ));
+    }
+
+    async function addSkuCountTasks() {
+      const rawSku = document.getElementById('progSkuInput').value;
+      const skus = parseSkuTokens(rawSku);
+      if (!skus.length) {
+        showToast('Ingresa uno o varios SKUs para programar el conteo.');
+        document.getElementById('progSkuInput').focus();
+        return;
+      }
+
+      const date = document.getElementById('progDateInput').value || new Date().toISOString().slice(0, 10);
+      const skuAssignee = document.getElementById('progSkuAssignee').value.trim();
+      const generalAssignee = document.getElementById('progAssignee').value.trim();
+      const assignee = skuAssignee || generalAssignee || 'Equipo Almacén';
+
+      let added = 0;
+      const withoutStock = [];
+
+      skus.forEach((sku, idx) => {
+        const metrics = computeTargetMetrics('sku', sku);
+        if (metrics.lpns === 0) {
+          withoutStock.push(sku);
+        }
+        scheduledTasks.unshift({
+          id: 'TSK-SKU-' + Date.now() + '-' + idx + '-' + Math.floor(Math.random() * 1000),
+          date,
+          type: 'sku',
+          target: sku,
+          assignee,
+          lpns: metrics.lpns,
+          sysQty: metrics.sysQty,
+          status: 'Programado'
+        });
+        added++;
+      });
+
+      renderScheduleTable();
+      refreshTaskDropdown();
+      updateTopKpis();
+
+      if (added > 0) {
+        document.getElementById('progSkuInput').value = '';
+        handleProgSkuPreview();
+        addLog('CONTEO POR SKU', `${skus.join(', ')}`, `${added} tarea(s) SKU programadas para ${date} · Asignado: ${assignee}`);
+        await persistState();
+      }
+
+      if (withoutStock.length > 0) {
+        showToast(`${added} SKU(s) programados. Sin stock en sistema: ${withoutStock.join(', ')}`);
+      } else {
+        showToast(`${added} tarea(s) de conteo por SKU agregadas a la cola.`);
+      }
+    }
+
+    function expandLocationRange(startRaw, endRaw, listRaw) {
+      const directTokens = (listRaw || '')
+        .split(/[
+,;]+/)
+        .map(s => s.trim().toUpperCase())
+        .filter(Boolean);
+
+      if (directTokens.length > 0) {
+        return Array.from(new Set(directTokens));
+      }
+
+      const start = (startRaw || '').trim().toUpperCase();
+      const end = (endRaw || '').trim().toUpperCase();
+      if (!start && !end) return [];
+      if (start && !end) return [start];
+      if (!start && end) return [end];
+      if (start === end) return [start];
+
+      const allLocs = Array.from(idxByLocation.keys()).filter(Boolean).sort();
+      const idxStart = allLocs.indexOf(start);
+      const idxEnd = allLocs.indexOf(end);
+      if (idxStart !== -1 && idxEnd !== -1 && idxStart <= idxEnd) {
+        return allLocs.slice(idxStart, idxEnd + 1);
+      }
+
+      const mStart = start.match(/^(.*?)(\d+)$/);
+      const mEnd = end.match(/^(.*?)(\d+)$/);
+      if (mStart && mEnd && mStart[1] === mEnd[1]) {
+        const prefix = mStart[1];
+        const n1 = parseInt(mStart[2], 10);
+        const n2 = parseInt(mEnd[2], 10);
+        const pad = Math.max(mStart[2].length, mEnd[2].length);
+        if (n1 <= n2) {
+          const seq = [];
+          for (let n = n1; n <= n2; n++) {
+            seq.push(`${prefix}${String(n).padStart(pad, '0')}`);
+          }
+          return seq;
+        }
+      }
+
+      return [start, end];
+    }
+
+    async function addLocationRangeTasks() {
+      const startVal = document.getElementById('progRangeStart').value;
+      const endVal = document.getElementById('progRangeEnd').value;
+      const listVal = document.getElementById('progRangeList').value;
+      const date = document.getElementById('progDateInput').value || new Date().toISOString().slice(0, 10);
+      const assignee = document.getElementById('progAssignee').value.trim() || 'Equipo Almacén';
+
+      const locs = expandLocationRange(startVal, endVal, listVal);
+      if (!locs.length) {
+        showToast('Ingresa un rango de ubicaciones (inicio y fin o lista).');
+        return;
+      }
+
+      let added = 0;
+      const missingLocs = [];
+      locs.forEach((loc, idx) => {
+        const metrics = computeTargetMetrics('location', loc);
+        if (metrics.lpns === 0) {
+          missingLocs.push(loc);
+          return;
+        }
+        scheduledTasks.unshift({
+          id: 'TSK-' + Date.now() + '-' + idx + '-' + Math.floor(Math.random() * 1000),
+          date,
+          type: 'location',
+          target: loc,
+          assignee,
+          lpns: metrics.lpns,
+          sysQty: metrics.sysQty,
+          status: 'Programado'
+        });
+        added++;
+      });
+
+      renderScheduleTable();
+      refreshTaskDropdown();
+      updateTopKpis();
+      if (added > 0) {
+        document.getElementById('progRangeStart').value = '';
+        document.getElementById('progRangeEnd').value = '';
+        document.getElementById('progRangeList').value = '';
+        addLog('RANGO UBICACIONES', `${added} ubicaciones`, `Rango programado para ${date} · Asignado: ${assignee}`);
+        await persistState();
+      }
+      if (missingLocs.length > 0 && added === 0) {
+        showToast(`Sin stock en sistema para: ${missingLocs.join(', ')}`);
+      } else if (missingLocs.length > 0) {
+        showToast(`${added} programadas; sin stock: ${missingLocs.join(', ')}`);
+      } else {
+        showToast(`${added} ubicaciones programadas en cola.`);
+      }
+    }
+
+    function computeTargetMetrics(type, targetVal) {
+      const key = String(targetVal || '').toUpperCase();
+      let indices = [];
+      if (type === 'location') indices = idxByLocation.get(key) || idxByBarcode.get(key) || [];
+      else if (type === 'sku') indices = idxBySku.get(key) || [];
+
+      let sysQty = 0;
+      indices.forEach(idx => {
+        if (stockData[idx]) sysQty += Number(stockData[idx].quantity) || 0;
+      });
+      return { lpns: indices.length, sysQty };
+    }
+
+    async function generateAutoDailyPlan() {
+      const strategy = document.getElementById('autoPlanStrategy').value;
+      const count = Math.max(1, Math.min(100, parseInt(document.getElementById('autoPlanCount').value) || 8));
+      const date = document.getElementById('progDateInput').value || new Date().toISOString().slice(0, 10);
+      const assignee = document.getElementById('progAssignee').value.trim() || 'Turno Diario';
+
+      let candidates = [];
+
+      if (strategy === 'top_locations') {
+        candidates = Array.from(idxByLocation.entries())
+          .filter(([k]) => k && k !== 'SIN-UBICACION')
+          .sort((a, b) => b[1].length - a[1].length)
+          .slice(0, count)
+          .map(([k]) => ({ type: 'location', target: k }));
+      } else if (strategy === 'high_qty_skus') {
+        candidates = Array.from(idxBySku.entries())
+          .filter(([k]) => k)
+          .map(([k, idxs]) => ({
+            sku: k,
+            qty: idxs.reduce((acc, idx) => acc + (Number(stockData[idx]?.quantity) || 0), 0)
+          }))
+          .sort((a, b) => b.qty - a.qty)
+          .slice(0, count)
+          .map(x => ({ type: 'sku', target: x.sku }));
+      } else if (strategy === 'exceptions') {
+        candidates = Array.from(idxByLocation.keys())
+          .filter(k => k.includes('FALTANTE') || k.includes('RAEE') || k.includes('PACH') || k.includes('DEV'))
+          .slice(0, count)
+          .map(k => ({ type: 'location', target: k }));
+      } else {
+        const allLocs = Array.from(idxByLocation.keys()).filter(k => k && k !== 'SIN-UBICACION');
+        const shuffled = allLocs.sort(() => 0.5 - Math.random()).slice(0, count);
+        candidates = shuffled.map(k => ({ type: 'location', target: k }));
+      }
+
+      if (!candidates.length) {
+        showToast('No hay objetivos disponibles para esa estrategia.');
+        return;
+      }
+
+      let added = 0;
+      candidates.forEach((c, idx) => {
+        const exists = scheduledTasks.some(t => t.date === date && t.type === c.type && t.target === c.target && t.status === 'Programado');
+        if (!exists) {
+          const m = computeTargetMetrics(c.type, c.target);
+          scheduledTasks.push({
+            id: 'TSK-' + Date.now() + '-' + idx + '-' + Math.floor(Math.random() * 999),
+            date,
+            type: c.type,
+            target: c.target,
+            assignee,
+            lpns: m.lpns,
+            sysQty: m.sysQty,
+            status: 'Programado'
+          });
+          added++;
+        }
+      });
+
+      renderScheduleTable();
+      refreshTaskDropdown();
+      updateTopKpis();
+      addLog('PLAN DIARIO', strategy, `${added} tareas generadas para ${date}`);
+      await persistState();
+      showToast(`Plan diario generado: ${added} nuevas tareas.`);
+    }
+
+    function renderScheduleTable() {
+      let progSysQty = 0, pending = 0, done = 0;
+      scheduledTasks.forEach(t => {
+        progSysQty += Number(t.sysQty) || 0;
+        if (t.status === 'Programado') pending++;
+        else done++;
+      });
+
+      document.getElementById('sumProgTotal').textContent = scheduledTasks.length.toLocaleString('es-PE');
+      document.getElementById('sumProgPending').textContent = pending.toLocaleString('es-PE');
+      document.getElementById('sumProgDone').textContent = done.toLocaleString('es-PE');
+      document.getElementById('sumProgSysQty').textContent = progSysQty.toLocaleString('es-PE');
+
+      const grid = document.getElementById('scheduleCardsGrid');
+      if (!scheduledTasks.length) {
+        grid.innerHTML = `<div class="col-span-full py-10 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">No hay tareas programadas aún. Usa el rango o lista de ubicaciones, Conteo por SKU o "Generar Plan del Día".</div>`;
+        return;
+      }
+
+      grid.innerHTML = scheduledTasks.map((t, index) => {
+        const badge = (t.status === 'Conciliado' || t.status === 'Cerrado') ? 'bg-emerald-100 text-emerald-800 border-emerald-200' :
+                      t.status === 'Contado' ? 'bg-indigo-100 text-indigo-800 border-indigo-200' :
+                      'bg-amber-100 text-amber-800 border-amber-200';
+        const typeLabel = t.type === 'sku' ? 'SKU' : 'UBICACIÓN';
+        const typePillClass = t.type === 'sku'
+          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+          : 'bg-indigo-50 text-indigo-700 border-indigo-100';
+        const skuDesc = t.type === 'sku' ? lookupDescriptionBySku(String(t.target || '').toUpperCase()) : '';
+
+        return `
+          <div class="bg-slate-50/70 hover:bg-white border border-slate-200 rounded-xl p-4 shadow-xs transition flex flex-col justify-between gap-3">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700 mono">#${index + 1}</span>
+                  <span class="text-[10px] font-semibold px-2 py-0.5 rounded border ${typePillClass}">${typeLabel}</span>
+                  <span class="text-[11px] text-slate-500 mono">${escapeHtml(t.date)}</span>
+                </div>
+                <div class="text-sm font-bold text-slate-900 mono mt-1.5 break-all">${escapeHtml(t.target)}</div>
+                ${skuDesc ? `<div class="text-[11px] text-slate-500 truncate mt-0.5" title="${escapeHtml(skuDesc)}">${escapeHtml(skuDesc)}</div>` : ''}
+              </div>
+              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${badge}">${escapeHtml(t.status)}</span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 bg-white border border-slate-200/80 rounded-lg p-2.5 text-center">
+              <div>
+                <div class="text-[10px] text-slate-400">Responsable</div>
+                <div class="text-xs font-semibold text-slate-700 truncate mt-0.5" title="${escapeHtml(t.assignee)}">${escapeHtml(t.assignee)}</div>
+              </div>
+              <div>
+                <div class="text-[10px] text-slate-400">LPNs Sist.</div>
+                <div class="text-xs font-bold text-slate-900 mono mt-0.5">${Number(t.lpns).toLocaleString('es-PE')}</div>
+              </div>
+              <div>
+                <div class="text-[10px] text-slate-400">Qty Sist.</div>
+                <div class="text-xs font-bold text-indigo-700 mono mt-0.5">${Number(t.sysQty).toLocaleString('es-PE')}</div>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-1">
+              <button onclick="openTaskInConteo('${escapeAttr(t.id)}')" class="flex-1 px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold transition">
+                Contar Tarea
+              </button>
+              <button onclick="deleteScheduleTask('${escapeAttr(t.id)}')" class="px-2.5 py-1.5 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-700 border border-slate-200 rounded-lg text-xs font-medium transition" title="Eliminar tarea">
+                Eliminar
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function refreshTaskDropdown() {
+      const sel = document.getElementById('ccTaskSelect');
+      const cur = sel.value;
+      sel.innerHTML = '<option value="">-- Seleccionar tarea programada --</option>' +
+        scheduledTasks.map(t => `<option value="${escapeHtml(t.id)}">[${escapeHtml(t.status)}] ${t.type === 'sku' ? 'SKU ' : ''}${escapeHtml(t.target)} (${t.sysQty} unid.)</option>`).join('');
+      sel.value = cur;
+    }
+
+    async function deleteScheduleTask(id) {
+      scheduledTasks = scheduledTasks.filter(t => t.id !== id);
+      renderScheduleTable();
+      refreshTaskDropdown();
+      updateTopKpis();
+      await persistState();
+    }
+
+    async function clearSchedule() {
+      scheduledTasks = [];
+      renderScheduleTable();
+      refreshTaskDropdown();
+      updateTopKpis();
+      await persistState();
+    }
+
+    let currentActiveTaskId = null;
+
+    function doesActiveCountSquareWithStock() {
+      if (!activeCountLines.length) return true;
+      return activeCountLines.every(r => (Number(r.physQty) || 0) === (Number(r.sysQty) || 0));
+    }
+
+    function openCloseTaskModal() {
+      if (!activeCountLines.length && !document.getElementById('ccTaskSelect').value) {
+        showToast('Primero carga una tarea o lote en Conteo Cíclico.');
+        return;
+      }
+      const radios = document.querySelectorAll('input[name="closeTaskReason"]');
+      radios.forEach(r => { r.checked = false; });
+      document.getElementById('closeTaskError').classList.add('hidden');
+
+      const title = document.getElementById('ccActiveTitle').textContent || 'Lote actual';
+      document.getElementById('closeTaskSubtitle').textContent = `Objetivo: ${title}`;
+
+      const squares = doesActiveCountSquareWithStock();
+      const banner = document.getElementById('closeTaskStatusBanner');
+      const okBtn = document.getElementById('btnConfirmStockOk');
+
+      if (squares) {
+        banner.className = 'rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 px-3.5 py-2.5 text-xs font-medium';
+        banner.textContent = 'El conteo físico cuadra con el stock del sistema (Diferencia = 0). Puedes darle OK o seleccionar un motivo.';
+        okBtn.classList.remove('hidden');
+      } else {
+        let diffSum = 0;
+        activeCountLines.forEach(r => { diffSum += (Number(r.physQty) || 0) - (Number(r.sysQty) || 0); });
+        banner.className = 'rounded-xl border border-amber-200 bg-amber-50 text-amber-900 px-3.5 py-2.5 text-xs font-medium';
+        banner.textContent = `Hay diferencia frente al stock (${diffSum > 0 ? '+' : ''}${diffSum} unid.). Selecciona un motivo para cerrar.`;
+        okBtn.classList.add('hidden');
+      }
+
+      document.getElementById('closeTaskModal').classList.remove('hidden');
+    }
+
+    function closeCloseTaskModal() {
+      document.getElementById('closeTaskModal').classList.add('hidden');
+    }
+
+    async function finalizeActiveTaskClose(reasonLabel) {
+      activeCountLines.forEach(item => {
+        item.verified = true;
+        syncLineToResultsMap(item);
+      });
+
+      const selectedTaskId = currentActiveTaskId || document.getElementById('ccTaskSelect').value;
+      const task = scheduledTasks.find(t => t.id === selectedTaskId);
+      const targetName = task ? task.target : (document.getElementById('ccActiveTitle').textContent || 'Conteo');
+
+      if (task) {
+        task.status = 'Cerrado';
+        task.closeReason = reasonLabel;
+      }
+
+      recordInventorySnapshot(`Cierre ${targetName} (${reasonLabel})`);
+      closeCloseTaskModal();
+      renderScheduleTable();
+      refreshTaskDropdown();
+      renderActiveCountTable();
+      updateTopKpis();
+      addLog('CIERRE TAREA', targetName, `Tarea cerrada · Motivo: ${reasonLabel} · Corte histórico guardado`);
+      await persistState();
+      showToast(`Tarea cerrada (${reasonLabel})`);
+    }
+
+    async function confirmCloseTaskWithStockOk() {
+      await finalizeActiveTaskClose('OK - Stock cuadra');
+    }
+
+    async function confirmCloseTaskWithReason() {
+      const checked = document.querySelector('input[name="closeTaskReason"]:checked');
+      if (!checked) {
+        document.getElementById('closeTaskError').classList.remove('hidden');
+        return;
+      }
+      document.getElementById('closeTaskError').classList.add('hidden');
+      await finalizeActiveTaskClose(checked.value);
+    }
+
+    function buildLineKey(r, rowIdx) {
+      return `${rowIdx}||${r.lpn || ''}||${r.series || ''}||${r.sku || ''}||${r.location || ''}`;
+    }
+
+    function openTaskInConteo(taskId) {
+      const task = scheduledTasks.find(t => t.id === taskId);
+      if (!task) return;
+      switchTab('conteo');
+      document.getElementById('ccTaskSelect').value = taskId;
+      currentActiveTaskId = taskId;
+      const titleLabel = task.type === 'sku' ? `SKU ${task.target} (${task.assignee})` : `${task.target} (${task.assignee})`;
+      const desc = task.type === 'sku' ? lookupDescriptionBySku(String(task.target || '').toUpperCase()) : '';
+      const metaLabel = `Programado: ${task.date} · Tipo: ${task.type.toUpperCase()}${desc ? ' · ' + desc : ''}`;
+      loadLinesForTarget(task.type, task.target, titleLabel, metaLabel, taskId);
+    }
+
+    function loadScheduleTaskIntoCount(taskId) {
+      if (!taskId) return;
+      openTaskInConteo(taskId);
+    }
+
+    function loadDirectCountTarget() {
+      const raw = document.getElementById('ccDirectQuery').value.trim().toUpperCase();
+      if (!raw) {
+        showToast('Ingresa una ubicación, barcode o SKU.');
+        return;
+      }
+      if (idxByLocation.has(raw) || idxByBarcode.has(raw)) {
+        const sampleIdx = (idxByLocation.get(raw) || idxByBarcode.get(raw))[0];
+        const locName = stockData[sampleIdx].location;
+        currentActiveTaskId = null;
+        loadLinesForTarget('location', locName, `Ubicación ${locName}`, `Consulta directa: ${raw}`, null);
+        return;
+      }
+      if (idxBySku.has(raw)) {
+        const desc = stockData[idxBySku.get(raw)[0]].description;
+        currentActiveTaskId = null;
+        loadLinesForTarget('sku', raw, `SKU ${raw}`, desc, null);
+        return;
+      }
+      showToast(`No se encontró "${raw}" en el stock del sistema.`);
+    }
+
+    function loadLinesForTarget(type, targetVal, title, meta, taskId) {
+      const key = String(targetVal || '').toUpperCase();
+      let indices = [];
+      if (type === 'location') indices = idxByLocation.get(key) || idxByBarcode.get(key) || [];
+      else if (type === 'sku') indices = idxBySku.get(key) || [];
+
+      activeCountLines = indices.map(idx => {
+        const r = stockData[idx];
+        const sysQ = Number(r.quantity) || 0;
+        const lineKey = buildLineKey(r, idx);
+        const existing = countedResultsMap.get(lineKey);
+        const physQ = existing ? Number(existing.physQty) : sysQ;
+        return {
+          lineKey,
+          stockIdx: idx,
+          taskId: taskId || null,
+          isFinding: false,
+          verified: existing ? true : false,
+          sku: r.sku,
+          description: r.description,
+          lpn: r.lpn,
+          series: r.series,
+          location: r.location,
+          sysQty: sysQ,
+          physQty: physQ
+        };
+      });
+
+      document.getElementById('ccActivePanel').classList.remove('hidden');
+      document.getElementById('btnMatchAllSys').disabled = false;
+      document.getElementById('btnAddFinding').disabled = false;
+      document.getElementById('btnCloseTask').disabled = false;
+      document.getElementById('btnGoCruce').disabled = false;
+
+      document.getElementById('ccActiveTitle').textContent = title;
+      document.getElementById('ccActiveMeta').textContent = meta;
+      renderActiveCountTable();
+      if (!indices.length) {
+        showToast(`Objetivo "${key}" cargado sin registros en stock sistema (puedes registrar hallazgos o cerrar tarea).`);
+      }
+    }
+
+    function syncLineToResultsMap(item) {
+      countedResultsMap.set(item.lineKey, {
+        lineKey: item.lineKey,
+        stockIdx: item.stockIdx,
+        taskId: item.taskId,
+        isFinding: item.isFinding,
+        sku: item.sku,
+        description: item.description,
+        lpn: item.lpn,
+        series: item.series,
+        location: item.location,
+        sysQty: Number(item.sysQty) || 0,
+        physQty: Number(item.physQty) || 0
+      });
+      if (item.taskId) {
+        const t = scheduledTasks.find(x => x.id === item.taskId);
+        if (t && t.status === 'Programado') t.status = 'Contado';
+      }
+      updateTopKpis();
+    }
+
+    async function setAllActiveCountToSystem() {
+      activeCountLines.forEach(item => {
+        item.physQty = item.sysQty;
+        item.verified = true;
+        syncLineToResultsMap(item);
+      });
+      renderActiveCountTable();
+      await persistState();
+      showToast('Todas las líneas igualadas al stock del sistema y guardadas en el cruce.');
+    }
+
+    async function updateCountQty(idx, newVal) {
+      const q = Math.max(0, parseFloat(newVal) || 0);
+      const item = activeCountLines[idx];
+      if (!item) return;
+      item.physQty = q;
+      item.verified = true;
+      syncLineToResultsMap(item);
+      renderActiveCountTable();
+      await persistState();
+    }
+
+    async function setCountZero(idx) {
+      await updateCountQty(idx, 0);
+    }
+
+    async function setCountOk(idx) {
+      const item = activeCountLines[idx];
+      if (!item) return;
+      await updateCountQty(idx, item.sysQty);
+    }
+
+    async function handleScanInCount() {
+      const code = document.getElementById('ccScanLpnsInput').value.trim().toUpperCase();
+      if (!code) return;
+      document.getElementById('ccScanLpnsInput').value = '';
+
+      const foundIdx = activeCountLines.findIndex(r =>
+        (r.lpn && r.lpn.toUpperCase() === code) ||
+        (r.series && r.series.toUpperCase() === code)
+      );
+
+      if (foundIdx === -1) {
+        showToast(`"${code}" no está en este lote de conteo. Usa "+ Hallazgo / Sobrante" para registrarlo.`);
+        return;
+      }
+
+      activeCountLines[foundIdx].verified = true;
+      syncLineToResultsMap(activeCountLines[foundIdx]);
+      renderActiveCountTable();
+      await persistState();
+      showToast(`Escaneado y registrado en conteo: ${code}`);
+    }
+
+    function openFindingModal() {
+      document.getElementById('findingModal').classList.remove('hidden');
+    }
+
+    function closeFindingModal() {
+      document.getElementById('findingModal').classList.add('hidden');
+    }
+
+    async function saveFindingItem() {
+      const sku = document.getElementById('fndSku').value.trim();
+      const lpn = document.getElementById('fndLpn').value.trim();
+      const loc = document.getElementById('fndLoc').value.trim();
+      const qty = parseFloat(document.getElementById('fndQty').value) || 1;
+      if (!sku || !lpn || !loc) {
+        showToast('Completa SKU, LPN y Ubicación.');
+        return;
+      }
+
+      const fKey = `FND-${Date.now()}-${Math.floor(Math.random() * 999)}`;
+      const item = {
+        lineKey: fKey,
+        stockIdx: -1,
+        taskId: null,
+        isFinding: true,
+        verified: true,
+        sku,
+        description: document.getElementById('fndDesc').value.trim() || 'HALLAZGO EN CONTEO CÍCLICO',
+        lpn,
+        series: document.getElementById('fndSeries').value.trim(),
+        location: loc,
+        sysQty: 0,
+        physQty: qty
+      };
+
+      activeCountLines.unshift(item);
+      syncLineToResultsMap(item);
+      closeFindingModal();
+      renderActiveCountTable();
+      await persistState();
+      showToast(`Hallazgo registrado (+${qty} unid. en ${loc})`);
+    }
+
+    function renderActiveCountTable() {
+      let sysSum = 0, physSum = 0, diffLines = 0, verLines = 0;
+      activeCountLines.forEach(r => {
+        sysSum += r.sysQty;
+        physSum += r.physQty;
+        if (r.physQty !== r.sysQty) diffLines++;
+        if (r.verified) verLines++;
+      });
+      const diffSum = physSum - sysSum;
+
+      document.getElementById('ccPanelSysQty').textContent = sysSum.toLocaleString('es-PE');
+      document.getElementById('ccPanelLines').textContent = `${activeCountLines.length} líneas`;
+      document.getElementById('ccPanelPhysQty').textContent = physSum.toLocaleString('es-PE');
+      document.getElementById('ccPanelVerified').textContent = `${verLines} contadas`;
+      document.getElementById('ccPanelDiffQty').textContent = `${diffSum > 0 ? '+' : ''}${diffSum.toLocaleString('es-PE')}`;
+      document.getElementById('ccPanelDiffLines').textContent = `${diffLines} con diferencia`;
+
+      document.getElementById('ccActiveTableBody').innerHTML = activeCountLines.map((r, i) => {
+        const diff = r.physQty - r.sysQty;
+        let tag = '';
+        if (r.isFinding) tag = '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800">Hallazgo (+)</span>';
+        else if (diff < 0) tag = '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-100 text-rose-800">Faltante</span>';
+        else if (diff > 0) tag = '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800">Sobrante</span>';
+        else if (r.verified) tag = '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800">Cuadrado</span>';
+        else tag = '<span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-600">Pendiente</span>';
+
+        return `
+          <tr class="${diff !== 0 ? 'bg-rose-50/40' : 'hover:bg-slate-50'}">
+            <td class="py-2 px-3">${tag}</td>
+            <td class="py-2 px-3 font-semibold text-indigo-700 mono">${escapeHtml(r.sku)}</td>
+            <td class="py-2 px-3 max-w-[220px] truncate" title="${escapeHtml(r.description)}">${escapeHtml(r.description)}</td>
+            <td class="py-2 px-3 mono">${escapeHtml(r.lpn)}</td>
+            <td class="py-2 px-3 mono text-slate-500">${escapeHtml(r.series || '-')}</td>
+            <td class="py-2 px-3 mono font-medium">${escapeHtml(r.location)}</td>
+            <td class="py-2 px-3 text-right mono font-semibold">${r.sysQty}</td>
+            <td class="py-2 px-3 text-center">
+              <input type="number" min="0" value="${r.physQty}" onchange="updateCountQty(${i}, this.value)"
+                class="w-20 text-center border border-slate-300 rounded px-2 py-1 mono font-bold focus:ring-2 focus:ring-indigo-500" />
+            </td>
+            <td class="py-2 px-3 text-right mono font-bold ${diff === 0 ? 'text-slate-400' : (diff < 0 ? 'text-rose-600' : 'text-amber-600')}">
+              ${diff > 0 ? '+' : ''}${diff}
+            </td>
+            <td class="py-2 px-3 text-center">
+              <div class="inline-flex gap-1">
+                <button onclick="setCountOk(${i})" class="px-2 py-0.5 bg-emerald-600 text-white rounded text-[10px] font-semibold hover:bg-emerald-700">OK</button>
+                <button onclick="setCountZero(${i})" class="px-2 py-0.5 bg-rose-100 text-rose-800 rounded text-[10px] font-semibold hover:bg-rose-200">0</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function goToCruceFromConteo() {
+      activeCountLines.forEach(item => syncLineToResultsMap(item));
+      await persistState();
+      switchTab('cruce');
+      renderReconciliationView();
+    }
+
+    function setReconciliationMode(mode) {
+      rxMode = mode;
+      document.getElementById('rxModeLineBtn').className =
+        mode === 'line' ? 'px-3 py-1 rounded-md font-semibold bg-white text-slate-900 shadow-sm' : 'px-3 py-1 rounded-md font-medium text-slate-600';
+      document.getElementById('rxModeGroupBtn').className =
+        mode === 'group' ? 'px-3 py-1 rounded-md font-semibold bg-white text-slate-900 shadow-sm' : 'px-3 py-1 rounded-md font-medium text-slate-600';
+      renderReconciliationView();
+    }
+
+    function getReconciliationEntries() {
+      return Array.from(countedResultsMap.values()).map(e => {
+        const sysQ = Number(e.sysQty) || 0;
+        const physQ = Number(e.physQty) || 0;
+        const diff = physQ - sysQ;
+        const kind = e.isFinding ? 'sobrante' : (diff < 0 ? 'faltante' : (diff > 0 ? 'sobrante' : 'cuadrado'));
+        return { ...e, sysQty: sysQ, physQty: physQ, diff, kind };
+      });
+    }
+
+    function renderReconciliationView() {
+      const allEntries = getReconciliationEntries();
+      let sysSum = 0, physSum = 0, absErr = 0;
+      allEntries.forEach(e => {
+        sysSum += e.sysQty;
+        physSum += e.physQty;
+        absErr += Math.abs(e.diff);
+      });
+      const netDiff = physSum - sysSum;
+      const eri = sysSum > 0 ? Math.max(0, (1 - absErr / sysSum) * 100) : (physSum === 0 ? 100 : 0);
+
+      document.getElementById('rxSysQty').textContent = sysSum.toLocaleString('es-PE');
+      document.getElementById('rxPhysQty').textContent = physSum.toLocaleString('es-PE');
+      const netEl = document.getElementById('rxNetDiff');
+      netEl.textContent = `${netDiff > 0 ? '+' : ''}${netDiff.toLocaleString('es-PE')}`;
+      netEl.className = `text-lg font-bold mono ${netDiff === 0 ? 'text-emerald-600' : (netDiff < 0 ? 'text-rose-600' : 'text-amber-600')}`;
+      document.getElementById('rxAbsDiff').textContent = absErr.toLocaleString('es-PE');
+      document.getElementById('rxAccuracy').textContent = `${eri.toFixed(1)}%`;
+
+      const q = document.getElementById('rxSearchInput').value.trim().toLowerCase();
+      const stFilter = document.getElementById('rxStatusFilter').value;
+
+      const filtered = allEntries.filter(e => {
+        if (stFilter === 'diff_only' && e.diff === 0) return false;
+        if (stFilter === 'faltante' && e.kind !== 'faltante') return false;
+        if (stFilter === 'sobrante' && e.kind !== 'sobrante') return false;
+        if (stFilter === 'cuadrado' && e.diff !== 0) return false;
+        if (q) {
+          const hit = (e.sku && e.sku.toLowerCase().includes(q)) ||
+                      (e.lpn && e.lpn.toLowerCase().includes(q)) ||
+                      (e.series && e.series.toLowerCase().includes(q)) ||
+                      (e.location && e.location.toLowerCase().includes(q));
+          if (!hit) return false;
+        }
+        return true;
+      });
+
+      const thead = document.getElementById('rxTableHead');
+      const tbody = document.getElementById('rxTableBody');
+
+      if (!filtered.length) {
+        thead.innerHTML = '';
+        tbody.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-slate-400">No hay líneas en el cruce para el filtro seleccionado.</td></tr>`;
+        return;
+      }
+
+      if (rxMode === 'line') {
+        thead.innerHTML = `
+          <tr class="bg-slate-100 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase">
+            <th class="py-2.5 px-3">Diagnóstico Cruce</th>
+            <th class="py-2.5 px-3">SKU</th>
+            <th class="py-2.5 px-3">LPN</th>
+            <th class="py-2.5 px-3">Serie</th>
+            <th class="py-2.5 px-3">Ubicación</th>
+            <th class="py-2.5 px-3 text-right">Stock Sistema</th>
+            <th class="py-2.5 px-3 text-right">Conteo Físico</th>
+            <th class="py-2.5 px-3 text-right">Diferencia</th>
+          </tr>
+        `;
+        tbody.innerHTML = filtered.map(e => {
+          const pill = e.isFinding ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800">Hallazgo (+)</span>' :
+                       e.diff < 0 ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-100 text-rose-800">Faltante (-)</span>' :
+                       e.diff > 0 ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800">Sobrante (+)</span>' :
+                       '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800">Cuadrado (=)</span>';
+          return `
+            <tr class="${e.diff !== 0 ? 'bg-rose-50/40' : 'hover:bg-slate-50'}">
+              <td class="py-2 px-3">${pill}</td>
+              <td class="py-2 px-3 font-semibold text-indigo-700 mono">${escapeHtml(e.sku)}</td>
+              <td class="py-2 px-3 mono">${escapeHtml(e.lpn)}</td>
+              <td class="py-2 px-3 mono text-slate-500">${escapeHtml(e.series || '-')}</td>
+              <td class="py-2 px-3 mono font-medium">${escapeHtml(e.location)}</td>
+              <td class="py-2 px-3 text-right mono">${e.sysQty.toLocaleString('es-PE')}</td>
+              <td class="py-2 px-3 text-right mono font-bold text-indigo-700">${e.physQty.toLocaleString('es-PE')}</td>
+              <td class="py-2 px-3 text-right mono font-bold ${e.diff === 0 ? 'text-slate-400' : (e.diff < 0 ? 'text-rose-600' : 'text-amber-600')}">
+                ${e.diff > 0 ? '+' : ''}${e.diff.toLocaleString('es-PE')}
+              </td>
+            </tr>
+          `;
+        }).join('');
+      } else {
+        const gMap = new Map();
+        filtered.forEach(e => {
+          const k = `${e.sku}||${e.location}`;
+          let g = gMap.get(k);
+          if (!g) g = { sku: e.sku, description: e.description, location: e.location, lines: 0, sys: 0, phys: 0 };
+          g.lines += 1;
+          g.sys += e.sysQty;
+          g.phys += e.physQty;
+          gMap.set(k, g);
+        });
+        const groups = Array.from(gMap.values());
+
+        thead.innerHTML = `
+          <tr class="bg-slate-100 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase">
+            <th class="py-2.5 px-3">SKU</th>
+            <th class="py-2.5 px-3">Descripción</th>
+            <th class="py-2.5 px-3">Ubicación</th>
+            <th class="py-2.5 px-3 text-right">Líneas</th>
+            <th class="py-2.5 px-3 text-right">Sistema</th>
+            <th class="py-2.5 px-3 text-right">Físico</th>
+            <th class="py-2.5 px-3 text-right">Diferencia</th>
+          </tr>
+        `;
+        tbody.innerHTML = groups.map(g => {
+          const d = g.phys - g.sys;
+          return `
+            <tr class="${d !== 0 ? 'bg-rose-50/40' : 'hover:bg-slate-50'}">
+              <td class="py-2 px-3 font-semibold text-indigo-700 mono">${escapeHtml(g.sku)}</td>
+              <td class="py-2 px-3 max-w-sm truncate">${escapeHtml(g.description)}</td>
+              <td class="py-2 px-3 mono font-medium">${escapeHtml(g.location)}</td>
+              <td class="py-2 px-3 text-right mono">${g.lines}</td>
+              <td class="py-2 px-3 text-right mono">${g.sys.toLocaleString('es-PE')}</td>
+              <td class="py-2 px-3 text-right mono font-bold text-indigo-700">${g.phys.toLocaleString('es-PE')}</td>
+              <td class="py-2 px-3 text-right mono font-bold ${d === 0 ? 'text-slate-400' : (d < 0 ? 'text-rose-600' : 'text-amber-600')}">
+                ${d > 0 ? '+' : ''}${d.toLocaleString('es-PE')}
+              </td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
+
+    async function applyReconciliationToSystemStock() {
+      const entries = getReconciliationEntries();
+      if (!entries.length) {
+        showToast('No hay líneas contadas para conciliar.');
+        return;
+      }
+
+      recordInventorySnapshot(`Pre-Conciliación (${new Date().toLocaleTimeString('es-PE', { hour12: false })})`);
+
+      let applied = 0;
+      const nowStr = new Date().toLocaleString('es-PE', { hour12: false }).replace(',', '');
+
+      entries.forEach(e => {
+        if (e.isFinding && e.physQty > 0) {
+          stockData.unshift({
+            sku: e.sku,
+            description: e.description,
+            lpn: e.lpn,
+            series: e.series,
+            location: e.location,
+            'locacion barcode': '',
+            batch: e.batch || 'CRUCE-CONTEO',
+            oc: '',
+            quantity: e.physQty,
+            status: 'Located',
+            'create ts lpn': nowStr,
+            volume: '0'
+          });
+          applied++;
+        } else if (e.stockIdx >= 0 && stockData[e.stockIdx] && Number(stockData[e.stockIdx].quantity) !== e.physQty) {
+          stockData[e.stockIdx].quantity = e.physQty;
+          applied++;
+        }
+        if (e.taskId) {
+          const t = scheduledTasks.find(x => x.id === e.taskId);
+          if (t) t.status = 'Conciliado';
+        }
+      });
+
+      addLog('CONCILIACIÓN', `${applied} ajustes`, `Cruce aplicado al stock activo (${entries.length} líneas auditadas) y corte histórico guardado`);
+      rebuildAllIndexes();
+      await persistState();
+      showToast(applied > 0 ? `Conciliación aplicada: ${applied} ajustes reflejados en el stock.` : 'Cruce revisado: sin cambios necesarios en el stock.');
+    }
+
+    function setStockSubTab(sub) {
+      stockSubTab = sub;
+      stockPage = 1;
+      document.getElementById('stSubSumBtn').className =
+        sub === 'summary' ? 'px-3.5 py-1.5 rounded-md font-semibold bg-white text-slate-900 shadow-sm' : 'px-3.5 py-1.5 rounded-md font-medium text-slate-600';
+      document.getElementById('stSubDetBtn').className =
+        sub === 'detail' ? 'px-3.5 py-1.5 rounded-md font-semibold bg-white text-slate-900 shadow-sm' : 'px-3.5 py-1.5 rounded-md font-medium text-slate-600';
+      document.getElementById('stockSummaryBox').classList.toggle('hidden', sub !== 'summary');
+      document.getElementById('stockDetailBox').classList.toggle('hidden', sub !== 'detail');
+      renderStockView();
+    }
+
+    function resetStockPageAndRender() {
+      stockPage = 1;
+      renderStockView();
+    }
+
+    function changeStockPage(delta) {
+      stockPage = Math.max(1, stockPage + delta);
+      renderStockView();
+    }
+
+    function renderStockView() {
+      const q = document.getElementById('stockFilterInput').value.trim().toLowerCase();
+      const locFilter = document.getElementById('stockLocFilter').value;
+
+      if (stockSubTab === 'summary') {
+        const list = skuLocSummary.filter(g => {
+          if (locFilter && g.location.toUpperCase() !== locFilter.toUpperCase()) return false;
+          if (q && !g.sku.toLowerCase().includes(q) && !g.description.toLowerCase().includes(q) && !g.location.toLowerCase().includes(q)) return false;
+          return true;
+        });
+        const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+        if (stockPage > pages) stockPage = pages;
+        const slice = list.slice((stockPage - 1) * PAGE_SIZE, stockPage * PAGE_SIZE);
+        document.getElementById('stockSumPageInfo').textContent = `Mostrando ${slice.length} de ${list.length.toLocaleString('es-PE')} grupos SKU/Ubicación (Pág. ${stockPage}/${pages})`;
+
+        document.getElementById('stockSummaryBody').innerHTML = slice.map(g => {
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="py-2 px-3 font-semibold text-indigo-700 mono">${escapeHtml(g.sku)}</td>
+              <td class="py-2 px-3 max-w-md truncate" title="${escapeHtml(g.description)}">${escapeHtml(g.description)}</td>
+              <td class="py-2 px-3 mono font-semibold">${escapeHtml(g.location)}</td>
+              <td class="py-2 px-3 text-right mono">${g.lpns.toLocaleString('es-PE')}</td>
+              <td class="py-2 px-3 text-right mono text-emerald-700">${g.located.toLocaleString('es-PE')}</td>
+              <td class="py-2 px-3 text-right mono text-amber-700">${g.received.toLocaleString('es-PE')}</td>
+              <td class="py-2 px-3 text-right mono text-rose-700">${g.allocated.toLocaleString('es-PE')}</td>
+              <td class="py-2 px-3 text-right font-bold mono">${g.total.toLocaleString('es-PE')}</td>
+              <td class="py-2 px-3 text-center">
+                <button onclick="quickStartLocCount('${escapeAttr(g.location)}')" class="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded text-[11px] font-medium">Contar Ubic.</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      } else {
+        const list = stockData.filter(r => {
+          if (locFilter && (r.location || '').toUpperCase() !== locFilter.toUpperCase()) return false;
+          if (q) {
+            const hit = (r.sku && r.sku.toLowerCase().includes(q)) ||
+                        (r.description && r.description.toLowerCase().includes(q)) ||
+                        (r.lpn && r.lpn.toLowerCase().includes(q)) ||
+                        (r.series && r.series.toLowerCase().includes(q)) ||
+                        (r.location && r.location.toLowerCase().includes(q));
+            if (!hit) return false;
+          }
+          return true;
+        });
+        const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+        if (stockPage > pages) stockPage = pages;
+        const slice = list.slice((stockPage - 1) * PAGE_SIZE, stockPage * PAGE_SIZE);
+        document.getElementById('stockDetPageInfo').textContent = `Mostrando ${slice.length} de ${list.length.toLocaleString('es-PE')} registros (Pág. ${stockPage}/${pages})`;
+
+        document.getElementById('stockDetailBody').innerHTML = slice.map(r => `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2 px-3 font-semibold text-indigo-700 mono">${escapeHtml(r.sku)}</td>
+            <td class="py-2 px-3 max-w-xs truncate">${escapeHtml(r.description)}</td>
+            <td class="py-2 px-3 mono">${escapeHtml(r.lpn)}</td>
+            <td class="py-2 px-3 mono text-slate-500">${escapeHtml(r.series || '-')}</td>
+            <td class="py-2 px-3 mono font-medium">${escapeHtml(r.location)}</td>
+            <td class="py-2 px-3 mono text-slate-500">${escapeHtml(r['locacion barcode'] || '-')}</td>
+            <td class="py-2 px-3 mono text-slate-500">${escapeHtml(r.batch || '-')}</td>
+            <td class="py-2 px-3 mono text-slate-500">${escapeHtml(r.oc || '-')}</td>
+            <td class="py-2 px-3 text-right font-bold mono">${Number(r.quantity).toLocaleString('es-PE')}</td>
+            <td class="py-2 px-3 mono">${escapeHtml(r.status)}</td>
+            <td class="py-2 px-3 mono text-slate-500">${escapeHtml(r['create ts lpn'] || '-')}</td>
+            <td class="py-2 px-3 text-right mono text-slate-500">${escapeHtml(r.volume || '0')}</td>
+          </tr>
+        `).join('');
+      }
+    }
+
+    function quickStartLocCount(loc) {
+      switchTab('conteo');
+      loadLinesForTarget('location', loc, `Ubicación ${loc}`, 'Conteo iniciado desde Resumen SKU/Ubicación', null);
+    }
+
+    function exportStockCSV() {
+      const lines = [RED_COLUMNS.map(c => `"${c}"`).join(',')];
+      stockData.forEach(r => {
+        lines.push(RED_COLUMNS.map(col => `"${String(r[col] ?? '').replace(/"/g, '""')}"`).join(','));
+      });
+      const blob = new Blob(['﻿' + lines.join('
+')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `Stock - Detalle RED_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    function exportScheduleExcel() {
+      const wb = XLSX.utils.book_new();
+      const rows = scheduledTasks.map(t => ({
+        Fecha: t.date, Tipo: t.type, Objetivo: t.target, Responsable: t.assignee,
+        LPNs_Sistema: t.lpns, Qty_Sistema: t.sysQty, Estado: t.status
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Programacion Diaria');
+      XLSX.writeFile(wb, `Programacion_Inventario_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    }
+
+    function exportReconciliationExcel() {
+      const wb = XLSX.utils.book_new();
+      const rows = getReconciliationEntries().map(e => ({
+        SKU: e.sku, Descripcion: e.description, LPN: e.lpn, Serie: e.series,
+        Ubicacion: e.location, Sistema: e.sysQty,
+        Conteo_Fisico: e.physQty, Diferencia: e.diff, Estado_Cruce: e.kind.toUpperCase()
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Cruce Sistema vs Conteo');
+      XLSX.writeFile(wb, `Cruce_Sistema_vs_Conteo_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    }
+
+    async function clearCountData() {
+      if (!countedResultsMap.size && !activeCountLines.length) {
+        showToast('No hay datos de conteo para limpiar.');
+        return;
+      }
+      recordInventorySnapshot(`Antes de Limpiar Conteo (${new Date().toLocaleTimeString('es-PE', { hour12: false })})`);
+      countedResultsMap.clear();
+      activeCountLines = [];
+      document.getElementById('ccActivePanel').classList.add('hidden');
+      document.getElementById('btnMatchAllSys').disabled = true;
+      document.getElementById('btnAddFinding').disabled = true;
+      document.getElementById('btnCloseTask').disabled = true;
+      document.getElementById('btnGoCruce').disabled = true;
+      scheduledTasks.forEach(t => {
+        if (t.status === 'Contado') t.status = 'Programado';
+      });
+      renderScheduleTable();
+      refreshTaskDropdown();
+      renderSurplusView();
+      renderReconciliationView();
+      renderInventoryHistoryView();
+      updateTopKpis();
+      addLog('LIMPIAR CONTEO', 'Conteo / Sobrantes / Cruce', 'Se limpiaron los registros de conteo físico y se guardó corte previo');
+      await persistState();
+      showToast('Conteo limpiado correctamente.');
+    }
+
+    function getSurplusEntries() {
+      return Array.from(countedResultsMap.values()).filter(e => e.isFinding);
+    }
+
+    function lookupDescriptionBySku(skuUpper) {
+      if (!skuUpper) return '';
+      const idxs = idxBySku.get(skuUpper);
+      if (idxs && idxs.length > 0) {
+        for (const idx of idxs) {
+          const d = (stockData[idx]?.description || '').trim();
+          if (d) return d;
+        }
+      }
+      for (const r of stockData) {
+        if ((r.sku || '').trim().toUpperCase() === skuUpper && (r.description || '').trim()) {
+          return r.description.trim();
+        }
+      }
+      return '';
+    }
+
+    function findSeriesMatchesInStock(seriesUpper, currentLocUpper) {
+      if (!seriesUpper) return [];
+      const idxs = idxBySeries.get(seriesUpper) || [];
+      const matches = [];
+      idxs.forEach(idx => {
+        const rec = stockData[idx];
+        if (!rec) return;
+        const recLoc = (rec.location || 'SIN-UBICACION').trim().toUpperCase();
+        matches.push({
+          stockIdx: idx,
+          sku: (rec.sku || '').trim(),
+          description: (rec.description || '').trim(),
+          lpn: (rec.lpn || '').trim(),
+          series: (rec.series || '').trim(),
+          location: recLoc,
+          quantity: Number(rec.quantity) || 0,
+          status: (rec.status || 'Located').trim(),
+          isOtherLocation: !currentLocUpper || recLoc !== currentLocUpper
+        });
+      });
+      return matches;
+    }
+
+    function renderSeriesAlertBox(detection) {
+      const box = document.getElementById('sobSeriesAlertBox');
+      if (!detection || !detection.otherMatches.length) {
+        currentDetectedCrossSeries = null;
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+
+      currentDetectedCrossSeries = detection;
+      const primary = detection.otherMatches[0];
+      const allLocsText = Array.from(new Set(detection.otherMatches.map(m => m.location))).join(', ');
+
+      box.className = 'rounded-xl border-2 border-indigo-300 bg-indigo-50/90 text-indigo-950 p-4 text-xs space-y-2.5 shadow-xs';
+      box.innerHTML = `
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-600 text-white uppercase">Serie Detectada en Otra Ubicación</span>
+            <span class="font-bold mono text-sm text-indigo-950">${escapeHtml(detection.series)}</span>
+          </div>
+          <span class="text-[11px] font-semibold text-indigo-700 mono">Ubicación actual conteo: ${escapeHtml(detection.currentLoc || 'SIN-UBICACION')}</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-white/90 border border-indigo-200 rounded-lg p-2.5">
+          <div>
+            <div class="text-[10px] text-slate-500">Ubicación(es) en Stock</div>
+            <div class="font-bold text-rose-700 mono mt-0.5">${escapeHtml(allLocsText)}</div>
+          </div>
+          <div>
+            <div class="text-[10px] text-slate-500">SKU / LPN en Stock</div>
+            <div class="font-semibold text-slate-900 mono mt-0.5 truncate" title="${escapeHtml(primary.sku)} / ${escapeHtml(primary.lpn)}">${escapeHtml(primary.sku)} · ${escapeHtml(primary.lpn || '-')}</div>
+          </div>
+          <div>
+            <div class="text-[10px] text-slate-500">Cantidad / Estado</div>
+            <div class="font-bold text-emerald-700 mono mt-0.5">${primary.quantity.toLocaleString('es-PE')} unid. · ${escapeHtml(primary.status)}</div>
+          </div>
+          <div>
+            <div class="text-[10px] text-slate-500">Descripción</div>
+            <div class="text-slate-700 mt-0.5 truncate" title="${escapeHtml(primary.description)}">${escapeHtml(primary.description || '-')}</div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+          <button type="button" onclick="jumpToDetectedSeriesLocation('${escapeAttr(primary.location)}', '${escapeAttr(detection.series)}')"
+            class="px-3 py-1.5 rounded-lg bg-white hover:bg-indigo-100 text-indigo-800 border border-indigo-300 font-semibold transition">
+            Ir a Ubicación ${escapeHtml(primary.location)} en Conteo Cíclico
+          </button>
+          <button type="button" onclick="registerDetectedCrossSeriesSurplus()"
+            class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold transition shadow-xs">
+            Registrar Sobrante con Alerta de Ubicación
+          </button>
+        </div>
+      `;
+      box.classList.remove('hidden');
+    }
+
+    function jumpToDetectedSeriesLocation(locName, seriesCode) {
+      switchTab('conteo');
+      loadLinesForTarget('location', locName, `Ubicación ${locName}`, `Serie detectada en otra ubicación: ${seriesCode}`, null);
+      document.getElementById('ccScanLpnsInput').value = seriesCode;
+      handleScanInCount();
+    }
+
+    async function registerDetectedCrossSeriesSurplus() {
+      await addSurplusCountItem();
+    }
+
+    function handleSobSkuChange() {
+      const skuEl = document.getElementById('sobSku');
+      const descEl = document.getElementById('sobDesc');
+      const badgeEl = document.getElementById('sobSkuStatusBadge');
+      const warnEl = document.getElementById('sobStockWarning');
+      const sku = skuEl.value.trim().toUpperCase();
+
+      if (!sku) {
+        if (!document.getElementById('sobSeries').value.trim()) {
+          descEl.value = '';
+          badgeEl.className = 'px-2 py-0.5 rounded bg-slate-200/80 text-slate-600 font-medium';
+          badgeEl.textContent = 'Esperando SKU o Serie...';
+          warnEl.textContent = '';
+        }
+        return;
+      }
+
+      const foundDesc = lookupDescriptionBySku(sku);
+      if (foundDesc) {
+        descEl.value = foundDesc;
+        badgeEl.className = 'px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold';
+        badgeEl.textContent = `SKU encontrado · Descripción cargada`;
+        warnEl.textContent = '';
+      } else {
+        descEl.value = `SOBRANTE SKU ${sku} (NO REGISTRADO EN BASE DE STOCK)`;
+        badgeEl.className = 'px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold';
+        badgeEl.textContent = 'SKU no encontrado en base actual';
+        warnEl.textContent = 'SKU no existe en el stock cargado; se registrará como sobrante.';
+      }
+    }
+
+    function handleSobSeriesCheck() {
+      const ser = document.getElementById('sobSeries').value.trim().toUpperCase();
+      const currentLoc = (document.getElementById('sobLoc')?.value || '').trim().toUpperCase();
+      const skuEl = document.getElementById('sobSku');
+      const descEl = document.getElementById('sobDesc');
+      const badgeEl = document.getElementById('sobSkuStatusBadge');
+      const warnEl = document.getElementById('sobStockWarning');
+
+      if (!ser) {
+        renderSeriesAlertBox(null);
+        handleSobSkuChange();
+        return;
+      }
+
+      const matches = findSeriesMatchesInStock(ser, currentLoc);
+      if (matches.length > 0) {
+        const rec = matches[0];
+        if (!skuEl.value.trim() && rec.sku) {
+          skuEl.value = rec.sku;
+        }
+        const d = (rec.description || lookupDescriptionBySku((rec.sku || '').toUpperCase()) || '').trim();
+        if (d) descEl.value = d;
+
+        const otherMatches = matches.filter(m => m.isOtherLocation);
+        if (otherMatches.length > 0) {
+          const otherLocs = Array.from(new Set(otherMatches.map(m => m.location))).join(', ');
+          badgeEl.className = 'px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-bold';
+          badgeEl.textContent = `Serie encontrada en otra ubicación: ${otherLocs}`;
+          warnEl.textContent = `Esta serie figura registrada en ${otherLocs}.`;
+          renderSeriesAlertBox({
+            series: ser,
+            currentLoc,
+            matches,
+            otherMatches
+          });
+          return;
+        } else {
+          renderSeriesAlertBox(null);
+          badgeEl.className = 'px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold';
+          badgeEl.textContent = `Serie ubicada en esta misma ubicación (${rec.location})`;
+          warnEl.textContent = '';
+          return;
+        }
+      }
+
+      renderSeriesAlertBox(null);
+      if (!skuEl.value.trim()) {
+        descEl.value = `SOBRANTE SERIE ${ser}`;
+        badgeEl.className = 'px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold';
+        badgeEl.textContent = 'Serie nueva / no encontrada en stock';
+        warnEl.textContent = '';
+      }
+    }
+
+    async function addSurplusCountItem() {
+      const skuRaw = document.getElementById('sobSku').value.trim().toUpperCase();
+      const series = document.getElementById('sobSeries').value.trim().toUpperCase();
+
+      if (!skuRaw && !series) {
+        showToast('Ingresa un SKU o una Serie para registrar el sobrante.');
+        document.getElementById('sobSku').focus();
+        return;
+      }
+
+      const loc = document.getElementById('sobLoc').value.trim().toUpperCase() || 'SIN-UBICACION';
+      const matches = series ? findSeriesMatchesInStock(series, loc) : [];
+      const otherMatches = matches.filter(m => m.isOtherLocation);
+      const otherLocs = Array.from(new Set(otherMatches.map(m => m.location)));
+      const isCrossLocation = otherMatches.length > 0;
+
+      const sku = skuRaw || (matches[0]?.sku ? matches[0].sku.toUpperCase() : '-');
+      const autoDesc = (sku !== '-' ? lookupDescriptionBySku(sku) : '') || (matches[0]?.description || '');
+      const desc = (document.getElementById('sobDesc').value.trim() || autoDesc || (sku !== '-' ? `SOBRANTE SKU ${sku}` : `SOBRANTE SERIE ${series}`));
+      const lpnRaw = document.getElementById('sobLpn').value.trim().toUpperCase();
+      const lpn = lpnRaw || (matches[0]?.lpn ? matches[0].lpn.toUpperCase() : (series ? `SER-${series}` : `SKU-${sku}`));
+
+      const batchInput = document.getElementById('sobBatch').value.trim();
+      const batch = isCrossLocation
+        ? (batchInput || `OTRA UBICACIÓN: ${otherLocs.join(', ')}`)
+        : (batchInput || 'SOBRANTE-CONTEO');
+
+      const qty = Math.max(1, parseFloat(document.getElementById('sobQty').value) || 1);
+      const inStock = (sku !== '-' && idxBySku.has(sku)) || (lpn && idxByLpn.has(lpn)) || (series && idxBySeries.has(series));
+
+      const fKey = `SOB-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const entry = {
+        lineKey: fKey,
+        stockIdx: -1,
+        taskId: null,
+        isFinding: true,
+        isCrossLocation,
+        otherLocations: otherLocs,
+        batch,
+        sku,
+        description: desc,
+        lpn,
+        series,
+        location: loc,
+        sysQty: 0,
+        physQty: qty
+      };
+
+      countedResultsMap.set(fKey, entry);
+      if (activeCountLines) {
+        activeCountLines.unshift({ ...entry, verified: true });
+        if (!document.getElementById('ccActivePanel').classList.contains('hidden')) {
+          renderActiveCountTable();
+        }
+      }
+
+      document.getElementById('sobSku').value = '';
+      document.getElementById('sobSeries').value = '';
+      document.getElementById('sobDesc').value = '';
+      document.getElementById('sobLpn').value = '';
+      document.getElementById('sobQty').value = '1';
+      renderSeriesAlertBox(null);
+      handleSobSkuChange();
+
+      renderSurplusView();
+      updateTopKpis();
+
+      if (isCrossLocation) {
+        addLog('SERIE EN OTRA UBICACIÓN', `${series} (${sku})`, `Detectada en ${otherLocs.join(', ')} durante sobrante en ${loc} (+${qty} unid.)`);
+        showToast(`Sobrante registrado · Serie en otra ubicación: ${otherLocs.join(', ')}`);
+      } else {
+        addLog('CONTEO SOBRANTE', `${sku} / ${lpn}`, `+${qty} unid. en ${loc}${inStock ? ' (SKU/LPN existe en base)' : ' (No figura en stock)'}`);
+        showToast(`Sobrante registrado (+${qty} unid. de ${sku} en ${loc})`);
+      }
+      await persistState();
+    }
+
+    async function updateSurplusQty(lineKey, val) {
+      const entry = countedResultsMap.get(lineKey);
+      if (!entry) return;
+      entry.physQty = Math.max(0, parseFloat(val) || 0);
+      countedResultsMap.set(lineKey, entry);
+      renderSurplusView();
+      updateTopKpis();
+      await persistState();
+    }
+
+    async function deleteSurplusItem(lineKey) {
+      countedResultsMap.delete(lineKey);
+      renderSurplusView();
+      updateTopKpis();
+      await persistState();
+    }
+
+    function renderSurplusView() {
+      const list = getSurplusEntries();
+      const totalQty = list.reduce((acc, e) => acc + (Number(e.physQty) || 0), 0);
+      const crossCount = list.filter(e => e.isCrossLocation).length;
+
+      document.getElementById('sobCountRows').textContent = list.length.toLocaleString('es-PE');
+      document.getElementById('sobCountQty').textContent = totalQty.toLocaleString('es-PE');
+      document.getElementById('sobCrossLocCount').textContent = crossCount.toLocaleString('es-PE');
+      document.getElementById('sobrantesBadgeCount').textContent = list.length.toLocaleString('es-PE');
+
+      const tbody = document.getElementById('sobTableBody');
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400">No hay mercadería sobrante registrada aún. Usa el formulario superior para contar mercadería o detectar series en otras ubicaciones.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = list.map(e => {
+        const otherLocsLabel = (e.otherLocations && e.otherLocations.length) ? e.otherLocations.join(', ') : '';
+        const detBadge = e.isCrossLocation
+          ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200" title="Pertenece en stock a: ${escapeHtml(otherLocsLabel)}">En otra ubic.: ${escapeHtml(otherLocsLabel)}</span>`
+          : `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800">Sobrante / Fuera</span>`;
+
+        return `
+          <tr class="${e.isCrossLocation ? 'bg-indigo-50/35 hover:bg-indigo-50/65' : 'bg-amber-50/30 hover:bg-amber-50/60'}">
+            <td class="py-2 px-3">${detBadge}</td>
+            <td class="py-2 px-3 font-semibold text-indigo-700 mono">${escapeHtml(e.sku)}</td>
+            <td class="py-2 px-3 max-w-xs truncate" title="${escapeHtml(e.description)}">${escapeHtml(e.description)}</td>
+            <td class="py-2 px-3 mono">${escapeHtml(e.lpn)}</td>
+            <td class="py-2 px-3 mono text-slate-700 font-medium">${escapeHtml(e.series || '-')}</td>
+            <td class="py-2 px-3 mono font-medium">${escapeHtml(e.location)}</td>
+            <td class="py-2 px-3 mono text-slate-500">${escapeHtml(e.batch || 'SOBRANTE-CONTEO')}</td>
+            <td class="py-2 px-3 text-center">
+              <input type="number" min="0" value="${Number(e.physQty) || 0}" onchange="updateSurplusQty('${escapeAttr(e.lineKey)}', this.value)"
+                class="w-20 text-center border border-amber-300 rounded px-2 py-1 mono font-bold bg-white" />
+            </td>
+            <td class="py-2 px-3 text-center">
+              <button onclick="deleteSurplusItem('${escapeAttr(e.lineKey)}')" class="px-2 py-1 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded text-[11px] font-medium">Eliminar</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function exportSurplusExcel() {
+      const wb = XLSX.utils.book_new();
+      const rows = getSurplusEntries().map(e => ({
+        SKU: e.sku, Descripcion: e.description, LPN: e.lpn, Serie: e.series,
+        Ubicacion_Conteo: e.location,
+        Serie_En_Otra_Ubicacion: e.isCrossLocation ? 'SI' : 'NO',
+        Ubicaciones_Stock_Detectadas: (e.otherLocations || []).join(', '),
+        Lote_Nota: e.batch || 'SOBRANTE-CONTEO',
+        Stock_Sistema: 0, Conteo_Sobrante: Number(e.physQty) || 0
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Conteo Sobrantes');
+      XLSX.writeFile(wb, `Conteo_Sobrantes_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    }
+
+    function exportFullWorkbook() {
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(skuLocSummary.map(g => ({
+        SKU: g.sku, Descripcion: g.description, Ubicacion: g.location,
+        LPNs: g.lpns, Total_Stock: g.total
+      }))), 'Resumen SKU Ubicacion');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(scheduledTasks), 'Programacion');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(getReconciliationEntries()), 'Cruce Sistema vs Conteo');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(getHistoryComparisonRows()), 'Historial Ant 1 y 2');
+      XLSX.writeFile(wb, `WMS_RED_Inventario_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    }
+
+    document.getElementById('quickScanInput').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const val = e.target.value.trim().toUpperCase();
+      if (!val) return;
+      e.target.value = '';
+
+      if (idxByLocation.has(val) || idxByBarcode.has(val)) {
+        const sampleIdx = (idxByLocation.get(val) || idxByBarcode.get(val))[0];
+        const locName = stockData[sampleIdx].location;
+        switchTab('conteo');
+        loadLinesForTarget('location', locName, `Ubicación ${locName}`, `Escaneo rápido: ${val}`, null);
+        return;
+      }
+      if (idxBySku.has(val)) {
+        switchTab('conteo');
+        loadLinesForTarget('sku', val, `SKU ${val}`, `Escaneo rápido: ${val}`, null);
+        return;
+      }
+      if (idxByLpn.has(val) || idxBySeries.has(val)) {
+        const idx = (idxByLpn.get(val) || idxBySeries.get(val))[0];
+        const locName = stockData[idx].location;
+        switchTab('conteo');
+        loadLinesForTarget('location', locName, `Ubicación ${locName}`, `LPN/Serie detectado: ${val}`, null);
+        document.getElementById('ccScanLpnsInput').value = val;
+        handleScanInCount();
+        return;
+      }
+      showToast(`Sin coincidencias para "${val}"`);
+    });
+
+    function addLog(evento, referencia, detalle) {
+      auditLog.unshift({
+        hora: new Date().toLocaleTimeString('es-PE', { hour12: false }),
+        evento, referencia, detalle
+      });
+      renderLog();
+    }
+
+    function renderLog() {
+      document.getElementById('logBadgeCount').textContent = auditLog.length;
+      document.getElementById('logBody').innerHTML = auditLog.map(l => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-2 px-3 mono text-slate-500">${escapeHtml(l.hora)}</td>
+          <td class="py-2 px-3"><span class="px-2 py-0.5 rounded bg-slate-100 font-semibold text-[11px]">${escapeHtml(l.evento)}</span></td>
+          <td class="py-2 px-3 font-semibold text-indigo-700 mono">${escapeHtml(l.referencia)}</td>
+          <td class="py-2 px-3 text-slate-700">${escapeHtml(l.detalle)}</td>
+        </tr>
+      `).join('');
+    }
+
+    async function clearLog() {
+      auditLog = [];
+      renderLog();
+      await persistState();
+    }
+
+    function toggleLeftSidebar() {
+      document.getElementById('leftSidebar').classList.toggle('collapsed');
+    }
+
+    function switchTab(id) {
+      ['programacion', 'conteo', 'sobrantes', 'cruce', 'stock', 'bitacora', 'historial'].forEach(tab => {
+        document.getElementById(`view-${tab}`).classList.toggle('hidden', tab !== id);
+        const btn = document.getElementById(`tab-${tab}`);
+        btn.className = tab === id
+          ? 'tab-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold bg-red-600 text-white text-left transition'
+          : 'tab-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white text-left transition';
+      });
+      if (id === 'sobrantes') renderSurplusView();
+      if (id === 'cruce') renderReconciliationView();
+      if (id === 'stock') renderStockView();
+      if (id === 'historial') renderInventoryHistoryView();
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._tTimer);
+      window._tTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    function escapeAttr(s) {
+      return String(s ?? '').replace(/\/g, '\\').replace(/'/g, "\'");
+    }
+
+    const AUTH_USER = 'ivantamayo@inventarios';
+    const AUTH_PASS = '123456789';
+
+    function handleLoginSubmit(event) {
+      event.preventDefault();
+      const email = document.getElementById('loginEmail').value.trim().toLowerCase();
+      const pass = document.getElementById('loginPassword').value;
+      const errEl = document.getElementById('loginError');
+
+      if (email === AUTH_USER && pass === AUTH_PASS) {
+        errEl.classList.add('hidden');
+        sessionStorage.setItem('ci_noche_auth', '1');
+        document.getElementById('loginScreen').classList.add('hidden');
+        addLog('INICIO SESIÓN', email, 'Acceso concedido · control inventarios noche');
+        showToast('Sesión iniciada correctamente');
+      } else {
+        errEl.classList.remove('hidden');
+      }
+    }
+
+    (async function boot() {
+      document.getElementById('progDateInput').value = new Date().toISOString().slice(0, 10);
+      if (sessionStorage.getItem('ci_noche_auth') === '1') {
+        document.getElementById('loginScreen').classList.add('hidden');
+      }
+      const saved = await restoreState();
+      if (saved && Array.isArray(saved.stockData) && saved.stockData.length > 0) {
+        stockData = saved.stockData;
+        scheduledTasks = Array.isArray(saved.scheduledTasks) ? saved.scheduledTasks : [];
+        auditLog = Array.isArray(saved.auditLog) ? saved.auditLog : [];
+        countedResultsMap = new Map(Array.isArray(saved.countedEntries) ? saved.countedEntries : []);
+        inventorySnapshots = Array.isArray(saved.inventorySnapshots) ? saved.inventorySnapshots : [];
+        if (saved.metaText) document.getElementById('baseSubtitle').textContent = saved.metaText;
+      } else {
+        stockData = [...SAMPLE_STOCK];
+      }
+      rebuildAllIndexes();
+      if (inventorySnapshots.length < 2) {
+        seedSampleInventoryHistory(false);
+      } else {
+        renderInventoryHistoryView();
+      }
+      renderLog();
+    })();
+
+    function openManualCountSheetModal(context) {
+      const srcSel = document.getElementById('mcsSourceSelect');
+      if (context === 'conteo' && activeCountLines && activeCountLines.length > 0) {
+        srcSel.value = 'active_count';
+      } else if (scheduledTasks && scheduledTasks.length > 0) {
+        srcSel.value = 'schedule';
+      } else if (activeCountLines && activeCountLines.length > 0) {
+        srcSel.value = 'active_count';
+      } else {
+        srcSel.value = 'stock_sample';
+      }
+
+      const progAssigneeVal = (document.getElementById('progAssignee')?.value || '').trim();
+      const counterInput = document.getElementById('mcsCounterName');
+      if (counterInput && !counterInput.value.trim() && progAssigneeVal) {
+        counterInput.value = progAssigneeVal;
+      }
+
+      renderManualCountSheet();
+      document.getElementById('manualCountSheetModal').classList.remove('hidden');
+    }
+
+    function closeManualCountSheetModal() {
+      document.getElementById('manualCountSheetModal').classList.add('hidden');
+    }
+
+    function printManualCountSheet() {
+      renderManualCountSheet();
+      window.print();
+    }
+
+    function getScheduleExpandedLines() {
+      const lines = [];
+      scheduledTasks.forEach((t, tIdx) => {
+        const key = String(t.target || '').toUpperCase();
+        let indices = [];
+        if (t.type === 'sku') {
+          indices = idxBySku.get(key) || [];
+        } else {
+          indices = idxByLocation.get(key) || idxByBarcode.get(key) || [];
+        }
+        if (indices.length > 0) {
+          indices.forEach((stockIdx) => {
+            const r = stockData[stockIdx];
+            if (!r) return;
+            lines.push({
+              num: lines.length + 1,
+              taskRef: `#${tIdx + 1} (${t.status})`,
+              location: r.location || t.target,
+              sku: r.sku || '',
+              description: r.description || '',
+              lpn: r.lpn || '',
+              series: r.series || '',
+              sysQty: Number(r.quantity) || 0,
+              assignee: t.assignee || ''
+            });
+          });
+        } else {
+          lines.push({
+            num: lines.length + 1,
+            taskRef: `#${tIdx + 1} (${t.status})`,
+            location: t.type === 'sku' ? 'TODAS' : t.target,
+            sku: t.type === 'sku' ? t.target : '-',
+            description: t.type === 'sku' ? (lookupDescriptionBySku(key) || 'Sin registros en stock sistema para este SKU') : 'Sin registros en stock sistema para este objetivo',
+            lpn: '-',
+            series: '-',
+            sysQty: Number(t.sysQty) || 0,
+            assignee: t.assignee || ''
+          });
+        }
+      });
+      return lines;
+    }
+
+    function renderManualCountSheet() {
+      const source = document.getElementById('mcsSourceSelect')?.value || 'schedule';
+      const sysMode = document.getElementById('mcsShowSystemMode')?.value || 'blind';
+      const counterInput = (document.getElementById('mcsCounterName')?.value || '').trim();
+      const now = new Date();
+      const dateStr = document.getElementById('progDateInput')?.value || now.toISOString().slice(0, 10);
+      const timeStr = now.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+      let rows = [];
+      let sourceLabel = '';
+
+      if (source === 'active_count') {
+        sourceLabel = `Conteo Cíclico Activo (${document.getElementById('ccActiveTitle')?.textContent || 'Lote'})`;
+        rows = (activeCountLines || []).map((r, i) => ({
+          num: i + 1,
+          taskRef: r.taskId ? 'TAREA' : 'DIRECTO',
+          location: r.location || '',
+          sku: r.sku || '',
+          description: r.description || '',
+          lpn: r.lpn || '',
+          series: r.series || '',
+          sysQty: Number(r.sysQty) || 0,
+          assignee: ''
+        }));
+      } else if (source === 'stock_sample') {
+        sourceLabel = 'Stock Sistema (Primeras 100 líneas)';
+        rows = stockData.slice(0, 100).map((r, i) => ({
+          num: i + 1,
+          taskRef: 'STOCK',
+          location: r.location || '',
+          sku: r.sku || '',
+          description: r.description || '',
+          lpn: r.lpn || '',
+          series: r.series || '',
+          sysQty: Number(r.quantity) || 0,
+          assignee: ''
+        }));
+      } else {
+        sourceLabel = `Programación Diaria (${scheduledTasks.length} tareas)`;
+        rows = getScheduleExpandedLines();
+      }
+
+      const defaultAssignee = counterInput || (rows[0] && rows[0].assignee) || 'Sin asignar';
+      const totalSysQty = rows.reduce((acc, r) => acc + (Number(r.sysQty) || 0), 0);
+
+      document.getElementById('mcsSubtitle').textContent = `Origen: ${sourceLabel} · Modo: ${sysMode === 'blind' ? 'Conteo Ciego' : 'Con Referencia Sistema'}`;
+      document.getElementById('mcsMetaDate').textContent = dateStr;
+      document.getElementById('mcsMetaTime').textContent = timeStr;
+      document.getElementById('mcsMetaCounter').textContent = defaultAssignee;
+      document.getElementById('mcsMetaLines').textContent = rows.length.toLocaleString('es-PE');
+      document.getElementById('mcsMetaSysQty').textContent = totalSysQty.toLocaleString('es-PE');
+      document.getElementById('mcsSummaryCount').textContent = `${rows.length.toLocaleString('es-PE')} líneas en hoja`;
+
+      const thead = document.getElementById('mcsTableHead');
+      const tbody = document.getElementById('mcsTableBody');
+
+      if (sysMode === 'with_sys') {
+        thead.innerHTML = `
+          <tr class="bg-slate-100 text-[11px] font-bold text-slate-800 uppercase">
+            <th class="py-2 px-2.5 border border-slate-300 text-center w-10">#</th>
+            <th class="py-2 px-2.5 border border-slate-300">Ubicación</th>
+            <th class="py-2 px-2.5 border border-slate-300">SKU</th>
+            <th class="py-2 px-2.5 border border-slate-300">Descripción</th>
+            <th class="py-2 px-2.5 border border-slate-300">LPN / Serie</th>
+            <th class="py-2 px-2.5 border border-slate-300 text-right">Sistema</th>
+            <th class="py-2 px-2.5 border border-slate-300 text-center w-24">Cant. Física</th>
+            <th class="py-2 px-2.5 border border-slate-300 w-32">Observación</th>
+          </tr>
+        `;
+      } else {
+        thead.innerHTML = `
+          <tr class="bg-slate-100 text-[11px] font-bold text-slate-800 uppercase">
+            <th class="py-2 px-2.5 border border-slate-300 text-center w-10">#</th>
+            <th class="py-2 px-2.5 border border-slate-300">Ubicación</th>
+            <th class="py-2 px-2.5 border border-slate-300">SKU</th>
+            <th class="py-2 px-2.5 border border-slate-300">Descripción</th>
+            <th class="py-2 px-2.5 border border-slate-300">LPN / Serie</th>
+            <th class="py-2 px-2.5 border border-slate-300 text-center w-28">Cant. Física</th>
+            <th class="py-2 px-2.5 border border-slate-300 w-36">Observación / Hallazgo</th>
+          </tr>
+        `;
+      }
+
+      if (!rows.length) {
+        const colSpan = sysMode === 'with_sys' ? 8 : 7;
+        tbody.innerHTML = `<tr><td colspan="${colSpan}" class="py-8 text-center text-slate-400">No hay líneas disponibles para generar la hoja de conteo manual. Programa tareas o carga un lote en Conteo Cíclico.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = rows.map(r => {
+        const lpnSer = [r.lpn && r.lpn !== '-' ? r.lpn : '', r.series && r.series !== '-' ? r.series : ''].filter(Boolean).join(' / ') || '-';
+        if (sysMode === 'with_sys') {
+          return `
+            <tr>
+              <td class="py-2 px-2.5 border border-slate-300 text-center mono text-slate-500">${r.num}</td>
+              <td class="py-2 px-2.5 border border-slate-300 mono font-bold">${escapeHtml(r.location)}</td>
+              <td class="py-2 px-2.5 border border-slate-300 mono font-semibold">${escapeHtml(r.sku)}</td>
+              <td class="py-2 px-2.5 border border-slate-300">${escapeHtml(r.description)}</td>
+              <td class="py-2 px-2.5 border border-slate-300 mono text-[11px]">${escapeHtml(lpnSer)}</td>
+              <td class="py-2 px-2.5 border border-slate-300 text-right mono font-semibold">${Number(r.sysQty).toLocaleString('es-PE')}</td>
+              <td class="py-2 px-2.5 border border-slate-300 bg-white"></td>
+              <td class="py-2 px-2.5 border border-slate-300 bg-white"></td>
+            </tr>
+          `;
+        }
+        return `
+          <tr>
+            <td class="py-2 px-2.5 border border-slate-300 text-center mono text-slate-500">${r.num}</td>
+            <td class="py-2 px-2.5 border border-slate-300 mono font-bold">${escapeHtml(r.location)}</td>
+            <td class="py-2 px-2.5 border border-slate-300 mono font-semibold">${escapeHtml(r.sku)}</td>
+            <td class="py-2 px-2.5 border border-slate-300">${escapeHtml(r.description)}</td>
+            <td class="py-2 px-2.5 border border-slate-300 mono text-[11px]">${escapeHtml(lpnSer)}</td>
+            <td class="py-2 px-2.5 border border-slate-300 bg-white"></td>
+            <td class="py-2 px-2.5 border border-slate-300 bg-white"></td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+  </script>
+</body>
+</html>
